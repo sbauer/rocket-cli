@@ -6,6 +6,11 @@
   const timeline = JSON.parse(element('timeline').textContent);
   const playback = createPlayback(timeline);
   const renderer = createRenderer(element('field'), timeline);
+  const view3d = createView3d(element('scene'), element('names'), timeline);
+  const camera = element('camera');
+  const quality = element('quality');
+  let auto = createAutoQuality();
+  let in3d = false;
   const broadcast = createBroadcast(timeline, playback, seek);
   const button = element('play');
   const scrubber = element('scrubber');
@@ -39,7 +44,8 @@
 
   function show() {
     const state = playback.stateAt(time);
-    renderer.render(state);
+    if (in3d) view3d.render(state);
+    else renderer.render(state);
     broadcast.render(state);
     const text = timeText(time);
     if (element('time').textContent !== text) element('time').textContent = text;
@@ -50,17 +56,44 @@
 
   function frame(now) {
     // A hidden tab gets no frames, and playback should not skip that time.
-    const elapsed = lastFrame === null ? 0 : Math.min(100, now - lastFrame);
+    const gap = lastFrame === null ? 0 : now - lastFrame;
+    const elapsed = Math.min(100, gap);
     lastFrame = now;
     if (playing) {
       move(time + elapsed * Number(speed.value));
       if (time >= playback.duration) setPlaying(false);
     }
+    if (in3d && playing && quality.value === 'auto' && gap < 500 && auto.add(gap)) resize3d();
     if (changed) {
       changed = false;
       show();
     }
     requestAnimationFrame(frame);
+  }
+
+  function resize3d() {
+    const name = quality.value === 'auto' ? auto.name : quality.value;
+    const { clientWidth, clientHeight } = element('scene');
+    const ratio = window.devicePixelRatio || 1;
+    view3d.setQuality(name);
+    view3d.resize(clientWidth, clientHeight, QUALITIES[name].scale * ratio, ratio);
+    quality.options[0].textContent = quality.value === 'auto' ? `Auto (${name})` : 'Auto';
+    changed = true;
+  }
+
+  function switchView() {
+    if (!view3d) return;
+    in3d = !in3d;
+    element('view3d').hidden = !in3d;
+    element('view').textContent = in3d ? '2D' : '3D';
+    if (in3d) resize3d();
+    changed = true;
+  }
+
+  function chooseCamera(value) {
+    camera.value = value;
+    view3d.camera = /^\d+$/.test(value) ? Number(value) : value;
+    changed = true;
   }
 
   const seekGoal = (goal) => goal && seek(goal.from);
@@ -78,6 +111,8 @@
     skip: () => broadcast.skip(),
     slower: () => changeSpeed(-1),
     faster: () => changeSpeed(1),
+    view: switchView,
+    camera: () => in3d && chooseCamera(camera.options[(camera.selectedIndex + 1) % camera.options.length].value),
   };
   document.addEventListener('keydown', (event) => {
     pointing = false;
@@ -100,9 +135,32 @@
   element('duration').textContent = timeText(playback.duration);
   element('notice').hidden = fieldOf(timeline.map) !== null;
 
+  element('view').hidden = !view3d;
+  element('view').addEventListener('click', switchView);
+  (timeline.players || []).forEach(({ name }, player) => camera.add(new Option(name, player)));
+  camera.add(new Option('Free', 'free'));
+  camera.addEventListener('change', () => chooseCamera(camera.value));
+  quality.addEventListener('change', () => {
+    auto = createAutoQuality();
+    resize3d();
+  });
+  const surface = element('names');
+  surface.addEventListener('pointerdown', (event) => surface.setPointerCapture(event.pointerId));
+  surface.addEventListener('pointermove', (event) => {
+    if (!surface.hasPointerCapture(event.pointerId)) return;
+    view3d.turn(event.movementX, event.movementY);
+    chooseCamera('free');
+  });
+  surface.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    view3d.zoom(Math.exp(event.deltaY * 0.001));
+    chooseCamera('free');
+  }, { passive: false });
+
   document.documentElement.style.setProperty('--aspect', renderer.aspect);
   new ResizeObserver(() => {
     renderer.resize();
+    if (in3d) resize3d();
     show();
   }).observe(element('field'));
   setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
