@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="rocket-cli" width="640">
+</p>
+
 # rocket
 
 A Go CLI for inspecting Rocket League `.replay` files using
