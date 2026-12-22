@@ -20,6 +20,9 @@ const MAX_DEMOS = 4;
 const GO_TIME = 900;
 const GOAL_TIME = 3000;
 
+// A goal is replayed from this long before it, but not from before the kickoff.
+const LEAD_UP = 6000;
+
 // The celebration of a goal ends at the next kickoff, which comes sooner than
 // this. Some game modes play on after a goal instead.
 const MAX_CELEBRATION = 12000;
@@ -46,8 +49,13 @@ function createPlayback(timeline) {
   });
 
   const demos = listOf('demos').map((demo) => {
-    const track = lastAt(players[demo.victim].tracks, demo.t, (track) => track.t[0]);
-    return { ...demo, position: track && poseAt(track, Math.min(demo.t, track.end)).position };
+    const track = trackAt(players[demo.victim], demo.t);
+    return {
+      ...demo,
+      attackerTeam: teamAt(players[demo.attacker], demo.t),
+      victimTeam: teamAt(players[demo.victim], demo.t),
+      position: track && poseAt(track, Math.min(demo.t, track.end)).position,
+    };
   });
 
   function isVisible(track, time) {
@@ -55,16 +63,16 @@ function createPlayback(timeline) {
   }
 
   // playerAt returns null for someone who has not joined yet or has left.
-  function playerAt({ player, team, tracks, boost, stats }, time) {
-    const track = lastAt(tracks, time, (track) => track.t[0]);
+  function playerAt(player, time) {
+    const track = trackAt(player, time);
     if (!track || time > track.end + MAX_ABSENCE) return null;
-    const driving = tracks.some((track) => isVisible(track, time));
+    const driving = player.tracks.some((track) => isVisible(track, time));
     return {
-      player,
-      team: track.team === null ? team : track.team,
+      player: player.player,
+      team: teamAt(player, time),
       driving,
-      boost: driving ? boostAt(boost, time) : null,
-      stats: hasStats ? lastAt(stats, time) || NO_STATS : null,
+      boost: driving ? boostAt(player.boost, time) : null,
+      stats: hasStats ? lastAt(player.stats, time) || NO_STATS : null,
     };
   }
 
@@ -99,20 +107,33 @@ function createPlayback(timeline) {
 
 const NO_STATS = { score: 0, goals: 0, assists: 0, saves: 0, shots: 0 };
 
-// findCelebrations adds to each goal until when to show it, and the time of the
-// kickoff that a viewer can skip to, if there is one.
+// trackAt returns the newest track of a player that started by a time, or null.
+function trackAt({ tracks }, time) {
+  return lastAt(tracks, time, (track) => track.t[0]);
+}
+
+function teamAt(player, time) {
+  const track = trackAt(player, time);
+  return track && track.team !== null ? track.team : player.team;
+}
+
+// findCelebrations adds to each goal from when to replay it, until when to show
+// it, and the time of the kickoff that a viewer can skip to, if there is one.
 function findCelebrations(goals, cuts, countdown, phases) {
   const kickoffs = [
     ...cuts,
     ...countdown.filter(({ number }) => number > 0),
     ...phases.filter(({ name }) => name === 'Countdown'),
   ].map(({ t }) => t).sort((a, b) => a - b);
+  let lastKickoff = 0;
   return goals.map((goal, i) => {
+    const from = Math.max(0, lastKickoff, goal.t - LEAD_UP);
     const next = i + 1 < goals.length ? goals[i + 1].t : Infinity;
     const kickoff = kickoffs.find((t) => t >= goal.t + MIN_CELEBRATION);
     const celebrated = kickoff !== undefined && kickoff <= Math.min(next, goal.t + MAX_CELEBRATION) &&
       !cuts.some(({ t }) => t >= goal.t && t < kickoff);
-    return { ...goal, kickoff: celebrated ? kickoff : null, until: celebrated ? kickoff : Math.min(next, goal.t + GOAL_TIME) };
+    if (celebrated) lastKickoff = kickoff;
+    return { ...goal, from, kickoff: celebrated ? kickoff : null, until: celebrated ? kickoff : Math.min(next, goal.t + GOAL_TIME) };
   });
 }
 

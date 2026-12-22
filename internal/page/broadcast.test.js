@@ -131,9 +131,14 @@ test('goals can be skipped and replayed', () => {
 
 test('goals in a row are replayed with their lead-up', () => {
   const goal = (t) => ({ t, team: 0, name: 'A' });
-  const { get, sought } = setup({ goals: [goal(2000), goal(10000), goal(11000), goal(20000)], cuts: [{ t: 5000 }, { t: 12000 }] });
-  get('markers').children.forEach((marker) => marker.click());
-  assert.deepEqual(sought, [0, 5000, 5000, 14000], 'only a kickoff limits how far back they go');
+  for (const [times, want] of [
+    [[2000, 10000, 11000, 20000], [0, 5000, 5000, 14000]],
+    [[2000, 9000, 10000, 13000], [0, 5000, 5000, 12000]],
+  ]) {
+    const { get, sought } = setup({ goals: times.map(goal), cuts: [{ t: 5000 }, { t: 12000 }] });
+    get('markers').children.forEach((marker) => marker.click());
+    assert.deepEqual(sought, want, 'only a kickoff limits how far back they go');
+  }
 });
 
 test('demolitions name both players', () => {
@@ -150,4 +155,39 @@ test('demolitions name both players', () => {
   assert.deepEqual(shown(3000), both);
   assert.equal(shown(5000).length, 1);
   assert.deepEqual(shown(3000), both, 'seeking back keeps the order');
+});
+
+test('the page depends only on the time', () => {
+  const timeline = {
+    duration: 30000,
+    players: [{ name: 'Switches', team: 1 }, { name: 'B', team: 1 }, { name: 'C', team: 0 }],
+    tracks: [driving(0, 0, 0, 5000), driving(0, 1, 5000, 9000), driving(1, 1, 0, 4500), driving(1, 1, 7500), driving(2, 0, 2000)],
+    clock: [{ t: 1000, seconds: 5, overtime: false }, { t: 6000, seconds: 0, overtime: true }],
+    countdown: [{ t: 0, number: 1 }, { t: 1000, number: 0 }],
+    boost: [{ t: 0, player: 0, amount: 80, active: true }, { t: 4000, player: 0, amount: 0, active: false }],
+    stats: [stats(3000, 1, 50), stats(6000, 2, 70)],
+    goals: [{ t: 3500, team: 0, name: 'C' }, { t: 7000, team: 1, name: '' }],
+    cuts: [{ t: 6000 }],
+    demos: [{ t: 3000, attacker: 2, victim: 1 }, { t: 4000, attacker: 0, victim: 1 }, { t: 6500, attacker: 0, victim: 2 }],
+  };
+  const ids = ['blue', 'orange', 'clock', 'remaining', 'overtime', 'countdown', 'goal', 'scorer', 'skip', 'demos', 'blue-players', 'orange-players'];
+  const parents = { remaining: 'clock', overtime: 'clock', scorer: 'goal', skip: 'goal' }; // As in the page.
+  // Hidden elements can have any content.
+  const snapshot = ({ hidden, className, text, classList, properties, children }) => (hidden ? 'hidden' :
+    [className, text, ['away', 'orange'].filter((name) => classList.contains(name)), properties, children.map(snapshot)]);
+  const at = (page, time) => {
+    page.show(time);
+    return ids.map((id) => [id, page.get(parents[id] || id).hidden ? 'hidden' : snapshot(page.get(id))]);
+  };
+  const page = setup(timeline);
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 300; i++) {
+    const time = Math.floor(random() * 22) * 500;
+    const { document } = globalThis;
+    const sought = at(page, time);
+    const fresh = at(setup(timeline), time);
+    globalThis.document = document;
+    assert.deepEqual(sought, fresh, `at ${time}`);
+  }
 });

@@ -6,10 +6,6 @@
 const STAT_NAMES = ['score', 'goals', 'assists', 'saves', 'shots'];
 const TEAM_NAMES = ['Blue', 'Orange'];
 
-// Goal markers go back this far, but not past a kickoff, to show how the goal
-// came about.
-const LEAD_UP = 6000;
-
 function createBroadcast(timeline, playback, seek) {
   const element = (id) => document.getElementById(id);
   const players = timeline.players || [];
@@ -41,6 +37,7 @@ function createBroadcast(timeline, playback, seek) {
     top.append(name);
     const line = { body, team: null, driving: true, amount: create('td', 'amount'), meter: create('div', 'meter'), stats: [] };
     body.append(top);
+    line.meter.style.setProperty('--amount', '0%');
     if (hasBoost) {
       top.append(line.amount);
       const cell = create('td', 'boost');
@@ -108,9 +105,8 @@ function createBroadcast(timeline, playback, seek) {
     element('skip').hidden = goal.kickoff === null;
   }
 
-  function showDemos(demos, shown) {
+  function showDemos(demos) {
     if (demos.length === calls.size && demos.every((demo) => calls.has(demo))) return;
-    const teamOf = (player) => (shown.find((other) => other.player === player) || players[player]).team;
     for (const [demo, call] of calls) {
       if (demos.includes(demo)) continue;
       call.remove();
@@ -119,15 +115,15 @@ function createBroadcast(timeline, playback, seek) {
     for (const demo of demos) {
       if (!calls.has(demo)) {
         const call = create('p', '');
-        const name = (player) => create('b', teamName(teamOf(player)), players[player].name);
-        call.append(name(demo.attacker), ' demolished ', name(demo.victim));
+        const name = (player, team) => create('b', teamName(team), players[player].name);
+        call.append(name(demo.attacker, demo.attackerTeam), ' demolished ', name(demo.victim, demo.victimTeam));
         calls.set(demo, call);
       }
       element('demos').append(calls.get(demo)); // This moves earlier ones, to keep the order.
     }
   }
 
-  playback.goals.forEach((scored, i) => {
+  for (const scored of playback.goals) {
     const marker = create('button', `marker ${teamName(scored.team)}`);
     marker.type = 'button';
     marker.style.setProperty('--at', playback.duration ? scored.t / playback.duration : 0);
@@ -135,10 +131,9 @@ function createBroadcast(timeline, playback, seek) {
     const team = TEAM_NAMES[scored.team];
     marker.title = scored.name ? `${scored.name} scores for ${team.toLowerCase()} at ${time}` : `${team} scores at ${time}`;
     marker.setAttribute('aria-label', marker.title);
-    const kickoff = (i > 0 && playback.goals[i - 1].kickoff) || 0;
-    marker.addEventListener('click', () => seek(Math.max(kickoff, scored.t - LEAD_UP)));
+    marker.addEventListener('click', () => seek(scored.from));
     element('markers').append(marker);
-  });
+  }
   element('skip').addEventListener('click', () => {
     if (goal !== null && goal.kickoff !== null) seek(goal.kickoff);
   });
@@ -155,7 +150,7 @@ function createBroadcast(timeline, playback, seek) {
       element('countdown').hidden = state.countdown === null;
       setText(element('countdown'), state.countdown === 0 ? 'Go' : String(state.countdown));
       showGoal(state.goal);
-      showDemos(state.demos, state.players);
+      showDemos(state.demos);
       showPlayers(state.players);
     },
   };
