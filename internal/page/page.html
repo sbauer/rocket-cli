@@ -28,7 +28,7 @@
   <div id="goal" class="goal" hidden>
     <strong>Goal</strong>
     <span id="scorer"></span>
-    <button id="skip" type="button">Skip to kickoff</button>
+    <button id="skip" type="button" title="Skip to kickoff (S)">Skip to kickoff</button>
   </div>
 </div>
 <section class="players orange">
@@ -38,16 +38,16 @@
 </section>
 <p id="notice" class="notice" hidden>This arena has a different shape. The lines show the standard field.</p>
 <div class="controls">
-  <button id="play" type="button" aria-label="Play">
+  <button id="play" type="button" aria-label="Play" title="Play or pause (Space)">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path class="start" d="M6 3v18l15-9z"/><path class="pause" d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg>
   </button>
   <span id="time">0:00</span>
   <div class="position">
-    <input id="scrubber" type="range" min="0" step="1" value="0" aria-label="Position in the match">
+    <input id="scrubber" type="range" min="0" step="1" value="0" aria-label="Position in the match" title="Go back or forward 5 seconds (← →), or to a goal (P, N)">
     <div id="markers" class="markers"></div>
   </div>
   <span id="duration"></span>
-  <select id="speed" aria-label="Playback speed">
+  <select id="speed" aria-label="Playback speed" title="Playback speed (&lt; &gt;)">
     <option value="0.25">0.25×</option>
     <option value="0.5">0.5×</option>
     <option value="1" selected>1×</option>

@@ -9,17 +9,27 @@ const STANDARD_MAPS = [
 ];
 
 // Sizes from the center in Unreal units. X is across the field, and Y along it.
-const STANDARD_FIELD = { x: 4096, y: 5120, corner: 1152, goalX: 893, goalY: 6000, circle: 1000 };
+const STANDARD_FIELD = { x: 4096, y: 5120, corner: 1152, circle: 1000, goal: { x: 893, y: 6000 } };
 
-function hasStandardField(map) {
-  return STANDARD_MAPS.some((name) => map.toLowerCase().startsWith(name));
+// Hoops has a rim above each end of the floor instead of a goal. The walls,
+// corners and rims are where cars and balls turn back in replays. The size of
+// the center circle is a guess.
+const HOOPS_FIELD = { x: 2966, y: 3581, corner: 780, circle: 700, rim: { y: 3040, radius: 740 } };
+
+// fieldOf returns the field of an arena, or null if its shape is not known.
+function fieldOf(map) {
+  const name = map.toLowerCase();
+  if (name.startsWith('hoops')) return HOOPS_FIELD;
+  return STANDARD_MAPS.some((start) => name.startsWith(start)) ? STANDARD_FIELD : null;
 }
 
-// viewSize returns how far the view reaches from the center: the standard field
-// with room for name tags, or more in arenas where the action goes further.
+// viewSize returns how far the view reaches from the center: the field with
+// room for name tags, or more in unknown arenas where the action goes further.
 function viewSize(timeline) {
-  let { x, goalY: y } = STANDARD_FIELD;
-  if (!hasStandardField(timeline.map)) {
+  const field = fieldOf(timeline.map);
+  let { x, y, goal } = field || STANDARD_FIELD;
+  if (goal) y = goal.y;
+  if (!field) {
     for (const { p } of timeline.tracks) {
       for (let i = 0; i < p.length; i += 3) {
         x = Math.max(x, Math.abs(p[i]));
@@ -30,4 +40,4 @@ function viewSize(timeline) {
   return { x: x * 1.1, y: y * 1.04 };
 }
 
-if (typeof module !== 'undefined') module.exports = { STANDARD_FIELD, hasStandardField, viewSize };
+if (typeof module !== 'undefined') module.exports = { STANDARD_FIELD, fieldOf, viewSize };

@@ -134,15 +134,17 @@ function createBroadcast(timeline, playback, seek) {
     marker.addEventListener('click', () => seek(scored.from));
     element('markers').append(marker);
   }
-  element('skip').addEventListener('click', () => {
+  function skip() {
     if (goal !== null && goal.kickoff !== null) seek(goal.kickoff);
-  });
+  }
+  element('skip').addEventListener('click', skip);
   element('blue-players').tHead.hidden = element('orange-players').tHead.hidden = !hasStats;
   // Without anything to list beside it, the field gets the whole width.
   const hasTeams = [...players, ...timeline.tracks].some(({ team }) => team === 0 || team === 1);
   document.body.classList.toggle('bare', !hasTeams || !(hasBoost || hasStats));
 
   return {
+    skip,
     render(state) {
       setText(element('blue'), String(state.score ? state.score.blue : 0));
       setText(element('orange'), String(state.score ? state.score.orange : 0));

@@ -12,7 +12,8 @@ replace the replay itself.
 
 ## What it shows
 
-- Blue defends the left goal and orange the right one.
+- Blue defends the left goal and orange the right one. In Hoops, circles show the
+  rims.
 - Cars are drawn about 2.4 times their real size and the ball 1.3 times, because
   they would be hard to see otherwise. Their positions are not changed.
 - Higher objects are larger, and their shadows are further away.
@@ -27,6 +28,17 @@ replace the replay itself.
   starts playing on load unless the system asks for reduced motion.
 - Flags above the scrubber mark the goals. Selecting one shows the last 6 seconds
   before that goal.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| ← → | Go back or forward 5 seconds |
+| Home, End | Go to the start or end |
+| P, N | Go to the previous or next goal |
+| S | Skip a celebration |
+| < > | Play slower or faster |
 
 ## How movement is filled in
 
@@ -45,8 +57,8 @@ page draws a smooth curve through all of them.
 
 ## Limitations
 
-- Hoops, Dropshot and other arenas with another shape show the lines of the
-  standard field, with a notice.
+- Dropshot and other arenas with another shape show the lines of the standard
+  field, with a notice.
 - Some replays, mostly old ones, have no boost amounts, stats or countdown. The
   page leaves those out.
 - Boost amounts are estimates while a car is boosting, because the game only

@@ -55,7 +55,7 @@ function createRenderer(canvas, timeline) {
   const screenY = (x) => height / 2 - x * scale;
 
   function drawPitch(c) {
-    const field = STANDARD_FIELD;
+    const field = fieldOf(timeline.map) || STANDARD_FIELD;
     c.fillStyle = COLORS.apron;
     c.fillRect(0, 0, width, height);
 
@@ -89,10 +89,6 @@ function createRenderer(canvas, timeline) {
     // Each half's wall and goal have the color of the team that defends it.
     for (const side of [-1, 1]) {
       const color = side < 0 ? COLORS.blue : COLORS.orange;
-      const left = screenX(side < 0 ? -field.goalY : y);
-      const top = screenY(field.goalX);
-      const depth = (field.goalY - y) * scale;
-      const mouth = 2 * field.goalX * scale;
       c.save();
       c.beginPath();
       c.rect(side < 0 ? 0 : width / 2, 0, width / 2, height);
@@ -100,18 +96,40 @@ function createRenderer(canvas, timeline) {
       c.lineWidth = Math.max(3, 60 * scale);
       c.strokeStyle = color;
       c.stroke(outline);
-      c.globalAlpha = 0.45;
       c.fillStyle = color;
-      c.fillRect(left, top, depth, mouth);
-      c.globalAlpha = 1;
       c.lineWidth = Math.max(2, 36 * scale);
-      c.strokeRect(left, top, depth, mouth);
+      if (field.rim) drawRim(c, outline, side, field.rim);
+      else drawGoal(c, side, y, field.goal);
       c.restore();
-      c.beginPath();
-      c.moveTo(screenX(side * y), top);
-      c.lineTo(screenX(side * y), top + mouth);
-      c.stroke();
     }
+  }
+
+  function drawGoal(c, side, y, goal) {
+    const left = screenX(side < 0 ? -goal.y : y);
+    const top = screenY(goal.x);
+    const depth = (goal.y - y) * scale;
+    const mouth = 2 * goal.x * scale;
+    c.globalAlpha = 0.45;
+    c.fillRect(left, top, depth, mouth);
+    c.globalAlpha = 1;
+    c.strokeRect(left, top, depth, mouth);
+    c.strokeStyle = COLORS.line;
+    c.lineWidth = Math.max(1.5, 24 * scale);
+    c.beginPath();
+    c.moveTo(screenX(side * y), top);
+    c.lineTo(screenX(side * y), top + mouth);
+    c.stroke();
+  }
+
+  // The part of the rim behind the wall is not drawn.
+  function drawRim(c, outline, side, rim) {
+    c.clip(outline);
+    c.beginPath();
+    c.arc(screenX(side * rim.y), screenY(0), rim.radius * scale, 0, 2 * Math.PI);
+    c.globalAlpha = 0.3;
+    c.fill();
+    c.globalAlpha = 1;
+    c.stroke();
   }
 
   // Higher objects are drawn larger, and their shadows further away.
