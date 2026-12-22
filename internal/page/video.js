@@ -146,7 +146,7 @@ function createVideoDrawing(timeline, { width, height, scene: quality }) {
     context.textBaseline = 'middle';
     const verb = ' demolished ';
     const widest = (w / 2 - SCORE_WIDTH / 2 - 56 - context.measureText(verb).width) / 2;
-    const name = (player) => shorten(context, nameOf(player), widest);
+    const name = (player) => shortenText(context, nameOf(player), widest);
     demos.forEach((demo, i) => {
       const parts = [[name(demo.attacker), demo.attackerTeam], [verb, null], [name(demo.victim), demo.victimTeam]];
       const widths = parts.map(([text]) => context.measureText(text).width);

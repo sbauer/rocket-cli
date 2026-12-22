@@ -5,8 +5,8 @@
 const FONT = '"Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif';
 const TAG_COLORS = { blue: '#1a4fb0', orange: '#b34700', none: '#4c585f' };
 
-// shorten cuts a text that is wider than allowed, in the font of the context.
-function shorten(context, text, widest) {
+// shortenText cuts a text that is wider than allowed, in the font of the context.
+function shortenText(context, text, widest) {
   let letters = Array.from(text);
   while (letters.length > 1 && context.measureText(text).width > widest) {
     letters = letters.slice(0, -1);
@@ -33,7 +33,7 @@ function createTags(context, timeline) {
   // tagText returns a player's name, cut short if it is very long.
   function tagText(player) {
     if (!texts.has(player)) {
-      const text = shorten(context, timeline.players[player].name, size * 10);
+      const text = shortenText(context, timeline.players[player].name, size * 10);
       texts.set(player, { text, width: context.measureText(text).width });
     }
     return texts.get(player);
@@ -121,4 +121,4 @@ function separateTags(tags, height) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { FONT, createTags, shorten };
+if (typeof module !== 'undefined') module.exports = { FONT, createTags, shortenText };

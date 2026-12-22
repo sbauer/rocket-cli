@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,38 @@ import (
 	"testing"
 	"time"
 )
+
+// The test program is also the browser of one test.
+const browserVariable = "ROCKET_TEST_BROWSER"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(browserVariable) != "" {
+		if err := sendVideo(os.Args[len(os.Args)-1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		time.Sleep(time.Minute) // Browsers stay open.
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// sendVideo sends a picture that is larger than what fits in a pipe.
+func sendVideo(url string) error {
+	picture := make([]byte, 1<<20)
+	header := []byte{0, 0, 0, 1, 0, 0x10, 0, 0, 1} // One picture of 1 MB, which is a key picture.
+	for _, request := range []struct {
+		name string
+		body []byte
+	}{{"config", []byte("config")}, {"pictures", append(header, picture...)}, {"done", nil}} {
+		response, err := http.Post(url+request.name, "", bytes.NewReader(request.body))
+		if err != nil {
+			return err
+		}
+		response.Body.Close()
+	}
+	return nil
+}
 
 func TestCLIIntegration(t *testing.T) {
 	dir := t.TempDir()
@@ -192,6 +226,44 @@ func TestCLIIntegration(t *testing.T) {
 					t.Errorf("changed the existing file: %q (%v)", content, err)
 				}
 			})
+		}
+	})
+
+	t.Run("video for a closed pipe", func(t *testing.T) {
+		if _, err := os.Stat("/dev/stdout"); err != nil {
+			t.Skip(err)
+		}
+		browser, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		temporary := t.TempDir()
+		var stderr bytes.Buffer
+		cmd := exec.Command(binary, "cast", "--format", "mp4", "-o", "/dev/stdout", fixture)
+		cmd.Env = append(os.Environ(), "ROCKET_BROWSER="+browser, browserVariable+"=1", "TMPDIR="+temporary)
+		cmd.Stdout, cmd.Stderr = writer, &stderr
+		err = cmd.Start()
+		writer.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer time.AfterFunc(30*time.Second, func() { cmd.Process.Kill() }).Stop()
+		start := make([]byte, 8)
+		if _, err := io.ReadFull(reader, start); err != nil || string(start[4:]) != "ftyp" {
+			t.Errorf("got %q (%v)", start, err)
+		}
+		reader.Close()
+		cmd.Wait()
+		if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), "broken pipe") {
+			t.Errorf("exit %d: %s", code, &stderr)
+		}
+		if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
+			t.Errorf("left temporary files %v (%v)", left, err)
 		}
 	})
 

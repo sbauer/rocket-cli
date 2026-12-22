@@ -96,6 +96,11 @@ func writeCast(path, output string, crc parsers.CRCValidationMode, write func(io
 func writeVideo(w io.Writer, match *timeline.Timeline, quality string, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
+	// If nobody reads the output anymore, writing fails instead of ending the
+	// program, which has files to remove.
+	closed := make(chan os.Signal, 1)
+	signal.Notify(closed, syscall.SIGPIPE)
+	defer signal.Stop(closed)
 	var progress func(float64)
 	if file, ok := stderr.(*os.File); ok {
 		if info, err := file.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
