@@ -1,0 +1,42 @@
+# Match pages
+
+`rocket cast match.replay` writes `match.html` in the current directory: a web
+page that plays the match from above. Everything is in that one file, so it can
+be opened from disk, sent to someone, or hosted anywhere. A content security
+policy blocks all network requests from the page.
+
+Use `-o file` to choose the page, and `--crc` or a [library
+selector](../README.md#replay-library) as with `summary`. An existing page is
+replaced only once the new one is completely written. The command refuses to
+replace the replay itself.
+
+## What it shows
+
+- Blue defends the left goal and orange the right one.
+- Cars are drawn about 2.4 times their real size and the ball 1.3 times, because
+  they would be hard to see otherwise. Their positions are not changed.
+- Higher objects are larger, and their shadows are further away.
+- The page has play and pause, a scrubber, and speeds from 0.25x to 4x. It
+  starts playing on load unless the system asks for reduced motion.
+
+## How movement is filled in
+
+A replay has a position for each car and ball about every 35 to 70 ms, and the
+page draws a smooth curve through all of them.
+
+- **Times** of positions are corrected by up to 0.1 seconds, because the recorded
+  times are not accurate enough for smooth movement.
+- **Long gaps:** objects at rest send no positions. After more than 300 ms
+  without one, an object that was at rest stays there until it has to move to
+  arrive in time. One that was moving follows a curve.
+- **Jumps** that nothing could make at that speed are shown as jumps.
+- **Carried balls,** as in Gridiron and Spike Rush, move with the car, because
+  the replay has no positions for them.
+- **Goal replays** are not in the recording, so playback cuts across them.
+
+## Limitations
+
+- Hoops, Dropshot and other arenas with another shape show the lines of the
+  standard field, with a notice.
+- As with `frames`, a replay with unsupported network data is an error, and no
+  page is written. So is a replay without movement.

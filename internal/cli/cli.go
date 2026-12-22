@@ -49,6 +49,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return summary(args[1:], stdout, stderr)
 	case "replays":
 		return replays(args[1:], stdout, stderr)
+	case "cast":
+		return cast(args[1:], stdout, stderr)
 	case "query":
 		if err := query(args[1:], stdout); err != nil {
 			var usage *usageError
@@ -165,6 +167,7 @@ Read-only Rocket League replay inspection using go-rocket.
 
 Commands:
   summary     Show match details, teams, players, and goals
+  cast        Write a web page that plays the match
   replays list List the replay library, newest first
   query       Query replay data with read-only SQL
   frames      Export decoded network frames as JSON
