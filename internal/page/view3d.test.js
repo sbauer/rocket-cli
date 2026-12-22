@@ -204,6 +204,27 @@ test('the free camera sees the ball past the stands', () => {
   for (const [x, y, , nx, ny] of stands) assert.ok(x * nx + y * ny < 0, `${[x, y]} faces ${[nx, ny]}`);
 });
 
+test('the trail of the ball has no gaps', () => {
+  // The ball passes the camera closely, bounces, and also comes straight at it.
+  for (const [from, velocity, eye] of [
+    [[-300, -900, 200], [900, 3000, -300], [0, 0, 150]],
+    [[0, -2000, 100], [0, 3000, 0], [0, 500, 100]],
+  ]) {
+    const ball = track('ball', null, from, velocity, 0, 1000);
+    for (let i = 0; i < ball.t.length; i++) ball.p[i * 3 + 2] = Math.abs(ball.p[i * 3 + 2] - 150) + 93;
+    for (let time = 100; time <= 1000; time += 20) {
+      const lights = [];
+      addTrail(lights, { track: ball, position: poseAt(ball, time).position }, time, eye);
+      assert.ok(lights.length > 0 && lights.every(Number.isFinite));
+      const points = corners(lights).map((corner) => corner.slice(0, 3));
+      for (let i = 6; i < points.length; i += 6) {
+        // Each piece starts with the corners that the one before it ended with.
+        close([...points[i], ...points[i + 1]], [...points[i - 1], ...points[i - 2]]);
+      }
+    }
+  }
+});
+
 test('the automatic quality follows the speed of the computer', () => {
   // run draws pictures on a computer that takes a time for each quality, and
   // returns the quality it ends with and how often that changed.
@@ -301,4 +322,33 @@ test('too little memory for a quality leads to a lower one, or back to 2D', () =
   assert.equal(setup('auto', 1e5).failed, 1);
   assert.equal(setup('ultra', Infinity, 2048).value, 'high');
   assert.equal(setup('high', Infinity, 0).value, 'low');
+});
+
+test('only the main button turns the camera', () => {
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.Option = class {};
+  globalThis.createCameras = createCameras;
+  globalThis.createTags = () => ({ resize() {}, draw() {} });
+  // drag sends events and returns how often the view was drawn after the last one.
+  const drag = (events) => {
+    const scene = { width: 0, height: 0 };
+    scene.getContext = () => fakeGL(scene, Infinity, Infinity);
+    const listeners = {};
+    const names = { style: {}, addEventListener: (type, listener) => { listeners[type] = listener; }, setPointerCapture() {}, getContext: () => ({}) };
+    const camera = { value: 'broadcast', append() {}, addEventListener() {} };
+    let drawn = 0;
+    createView3d({ scene, names, camera, quality: { value: 'high', options: [{}], addEventListener() {} } }, timelineOf([]), () => drawn++, () => {});
+    let before = 0;
+    for (const [type, x, buttons, button = 0] of events) {
+      before = drawn;
+      listeners[type]({ pointerId: 1, button, buttons, clientX: x, clientY: 0 });
+    }
+    return [camera.value, drawn - before > 0];
+  };
+  assert.deepEqual(drag([['pointerdown', 0, 1], ['pointermove', 60, 1]]), ['free', true]);
+  assert.deepEqual(drag([['pointerdown', 0, 1], ['pointermove', 2, 1]]), ['broadcast', false]);
+  assert.deepEqual(drag([['pointerdown', 0, 2, 2], ['pointermove', 60, 2]]), ['broadcast', false]);
+  // After a menu, moves without a button do nothing.
+  assert.deepEqual(drag([['pointerdown', 0, 1], ['contextmenu', 0, 1], ['pointermove', 60, 1]]), ['broadcast', false]);
+  assert.deepEqual(drag([['pointerdown', 0, 1], ['pointermove', 60, 1], ['pointermove', 90, 0]]), ['free', false]);
 });

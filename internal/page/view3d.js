@@ -86,13 +86,17 @@ function createView3d({ scene: canvas, names, camera, quality }, timeline, redra
 
   const pointers = new Map();
   names.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
     names.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   });
   for (const type of ['pointerup', 'pointercancel']) {
     names.addEventListener(type, ({ pointerId }) => pointers.delete(pointerId));
   }
-  names.addEventListener('pointermove', ({ pointerId, clientX: x, clientY: y }) => {
+  // A menu can keep the page from learning that the button was released.
+  names.addEventListener('contextmenu', () => pointers.clear());
+  names.addEventListener('pointermove', ({ pointerId, buttons, clientX: x, clientY: y }) => {
+    if (!buttons) pointers.delete(pointerId);
     const from = pointers.get(pointerId);
     if (!from) return;
     if (camera.value !== 'free') {

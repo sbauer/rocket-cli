@@ -346,13 +346,21 @@ function addTrail(out, ball, time, eye) {
     if (isJump(position, points[points.length - 1], 25)) break;
     points.push(position);
   }
+  // The pieces of the trail share their corners, so that they have no gaps.
+  const across = [];
+  points.forEach((point, i) => {
+    const way = minus(points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]);
+    const side = cross(way, minus(eye, point));
+    const before = across[i - 1] || [0, 0, 0];
+    if (Math.hypot(...side) < 1) across.push(before); // It does not move, or straight to the camera.
+    else across.push(unit(dot(side, before) < 0 ? side.map((v) => -v) : side));
+  });
   for (let i = 1; i < points.length; i++) {
     const [a, b] = [points[i - 1], points[i]];
     if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 4) continue; // A slow ball has no trail.
-    const across = unit(cross(minus(a, b), minus(eye, a)));
     const size = (n) => BALL_RADIUS * 0.75 * (1 - n / 28);
     const alpha = (n) => 0.42 * (1 - n / 27);
-    const edge = (p, n, s) => p.map((v, k) => v + across[k] * size(n) * s);
+    const edge = (p, n, s) => p.map((v, k) => v + across[n][k] * size(n) * s);
     addQuad(out, [edge(a, i - 1, -1), edge(a, i - 1, 1), edge(b, i, 1), edge(b, i, -1)], [[0, -1], [0, 1], [0, 1], [0, -1]], [0.8, 0.92, 1],
       [alpha(i - 1), alpha(i - 1), alpha(i), alpha(i)]);
   }
@@ -662,4 +670,4 @@ function project(view, point, width, height) {
   return w <= 1 ? null : { x: ((at(0) / w + 1) / 2) * width, y: ((1 - at(1) / w) / 2) * height, depth: w };
 }
 
-if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, createScene, goalMesh, minus, project, raise, standMesh, unit, viewMatrix, wallMesh };
+if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, addTrail, createScene, goalMesh, minus, project, raise, standMesh, unit, viewMatrix, wallMesh };
