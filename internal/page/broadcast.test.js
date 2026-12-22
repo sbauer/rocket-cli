@@ -131,11 +131,12 @@ test('goals can be skipped and replayed', () => {
 
 test('goals in a row are replayed with their lead-up', () => {
   const goal = (t) => ({ t, team: 0, name: 'A' });
-  for (const [times, want] of [
-    [[2000, 10000, 11000, 20000], [0, 5000, 5000, 14000]],
-    [[2000, 9000, 10000, 13000], [0, 5000, 5000, 12000]],
+  for (const [times, cuts, want] of [
+    [[2000, 10000, 11000, 20000], [5000, 12000], [0, 5000, 5000, 14000]],
+    [[2000, 9000, 10000, 13000], [5000, 12000], [0, 5000, 5000, 12000]],
+    [[2000, 9000, 10000], [5000, 10000], [0, 5000, 5000]], // The second cut is at the last goal.
   ]) {
-    const { get, sought } = setup({ goals: times.map(goal), cuts: [{ t: 5000 }, { t: 12000 }] });
+    const { get, sought } = setup({ goals: times.map(goal), cuts: cuts.map((t) => ({ t })) });
     get('markers').children.forEach((marker) => marker.click());
     assert.deepEqual(sought, want, 'only a kickoff limits how far back they go');
   }

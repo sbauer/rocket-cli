@@ -130,7 +130,7 @@ function findCelebrations(goals, cuts, countdown, phases) {
     const from = Math.max(0, lastKickoff, goal.t - LEAD_UP);
     const next = i + 1 < goals.length ? goals[i + 1].t : Infinity;
     const kickoff = kickoffs.find((t) => t >= goal.t + MIN_CELEBRATION);
-    const celebrated = kickoff !== undefined && kickoff <= Math.min(next, goal.t + MAX_CELEBRATION) &&
+    const celebrated = kickoff < next && kickoff <= goal.t + MAX_CELEBRATION &&
       !cuts.some(({ t }) => t >= goal.t && t < kickoff);
     if (celebrated) lastKickoff = kickoff;
     return { ...goal, from, kickoff: celebrated ? kickoff : null, until: celebrated ? kickoff : Math.min(next, goal.t + GOAL_TIME) };
