@@ -37,7 +37,14 @@ test('goal keys go through the goals one by one', () => {
   const goals = [10000, 20000, 30000].map((from) => ({ from }));
   const from = (goal) => goal && goal.from;
   assert.deepEqual([0, 10000, 15000, 30000].map((time) => from(goalAfter(goals, time))), [10000, 20000, 20000, undefined]);
-  assert.deepEqual([10000, 15000, 20000, 20800, 22000].map((time) => from(goalBefore(goals, time))),
-    [undefined, 10000, 10000, 10000, 20000]);
+  const before = (time, playing) => from(goalBefore(goals, time, playing));
+  assert.deepEqual([10000, 15000, 20000, 20800, 22000].map((time) => before(time, true)), [undefined, 10000, 10000, 10000, 20000]);
+  assert.deepEqual([10000, 15000, 20000, 20800, 22000].map((time) => before(time, false)), [undefined, 10000, 10000, 20000, 20000]);
   assert.equal(goalAfter([], 0), undefined);
+  assert.equal(goalBefore([], 0, true), undefined);
+  // The lead-ups of goals in a row can start within a second.
+  const close = [4000, 5000, 5000].map((start) => ({ from: start }));
+  for (const [time, playing] of [[5000, false], [5000, true], [5300, true]]) {
+    assert.equal(from(goalBefore(close, time, playing)), 4000, `${time} ${playing}`);
+  }
 });

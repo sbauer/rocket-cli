@@ -16,10 +16,12 @@ function keyAction({ key, ctrlKey, metaKey, altKey, repeat, target }) {
 }
 
 // goalBefore and goalAfter return the goal whose lead-up starts before or after
-// a time, or undefined. Shortly after a start, goalBefore goes one goal further
-// back, so that pressing its key again works while the match plays.
-function goalBefore(goals, time) {
-  return goals.filter(({ from }) => from < time - 1500).pop();
+// a time, or undefined. While the match plays, goalBefore goes one goal further
+// back shortly after a start, so that pressing its key again works.
+function goalBefore(goals, time, playing) {
+  const current = goals.filter(({ from }) => from <= time).pop();
+  const limit = playing && current && time - current.from < 1500 ? current.from : time;
+  return goals.filter(({ from }) => from < limit).pop();
 }
 
 function goalAfter(goals, time) {

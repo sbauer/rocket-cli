@@ -11,6 +11,8 @@
   --orange-mark: #f5761a;
   --window: 100vh;
   --chrome: 8.5rem; /* The height of everything but the field. */
+  --field: calc((var(--window) - var(--chrome)) * var(--aspect, 1.4)); /* The width at which the field fits the height. */
+  --bars: 30rem; /* The width that the bars need. */
   --players: 15rem;
   font-family: "Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
 }
@@ -50,7 +52,7 @@ body {
   min-height: var(--window);
   display: grid;
   place-content: center;
-  grid-template-columns: var(--players) min(100% - 2 * var(--players), (var(--window) - var(--chrome)) * var(--aspect, 1.4)) var(--players);
+  grid-template-columns: var(--players) min(100% - 2 * var(--players), var(--field)) var(--players);
   background: var(--surround);
   color: var(--ink);
 }
@@ -174,13 +176,16 @@ body {
   --mark: var(--orange-mark);
 }
 
+/* In a short window, the field can be narrower than the bars. */
 .stage {
   position: relative;
+  background: #2c5d40;
 }
 
 #field {
   display: block;
-  width: 100%;
+  width: min(100%, var(--field));
+  margin: auto;
 }
 
 .countdown {
@@ -282,9 +287,8 @@ body {
 
 .notice {
   grid-column: 1 / -1;
-  height: 2.5rem;
+  min-height: 2.5rem;
   margin: 0;
-  overflow: hidden;
   padding: 0.5rem 1.25rem;
   background: var(--ink);
   color: var(--surround);
@@ -414,7 +418,7 @@ body {
 }
 
 body.bare {
-  grid-template-columns: min(100%, (var(--window) - var(--chrome)) * var(--aspect, 1.4));
+  grid-template-columns: min(100%, max(var(--bars), var(--field)));
 }
 
 .bare .players {
@@ -447,7 +451,7 @@ body.bare {
   }
 
   .notice {
-    height: 2rem;
+    min-height: 2rem;
     padding: 0.25rem 1.25rem;
   }
 
@@ -459,7 +463,7 @@ body.bare {
 /* Without room beside the field, the lists go below it. */
 @media (max-width: 48rem), (max-width: 64rem) and (min-height: 30.01rem) {
   body:not(.bare) {
-    grid-template-columns: repeat(2, min(50%, (var(--window) - var(--chrome)) * var(--aspect, 1.4) / 2));
+    grid-template-columns: repeat(2, min(50%, max(var(--bars), var(--field)) / 2));
     align-content: start;
   }
 
@@ -523,7 +527,6 @@ body.bare {
   }
 
   .notice {
-    height: auto;
     padding: 0.5rem 0.625rem;
   }
 

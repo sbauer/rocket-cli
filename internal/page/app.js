@@ -67,7 +67,7 @@
     forward: () => seek(time + STEP),
     start: () => seek(0),
     end: () => seek(playback.duration),
-    previousGoal: () => seekGoal(goalBefore(playback.goals, time)),
+    previousGoal: () => seekGoal(goalBefore(playback.goals, time, playing)),
     nextGoal: () => seekGoal(goalAfter(playback.goals, time)),
     skip: () => broadcast.skip(),
     slower: () => changeSpeed(-1),
