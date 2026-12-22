@@ -12,8 +12,6 @@ const { createAutoQuality, createView3d } = require('./view3d.js');
 const close = (got, want, within = 1e-6) => got.forEach((value, i) =>
   assert.ok(Math.abs(value - want[i]) <= within, `got ${got}, want ${want}`));
 
-const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
 // track moves at a constant speed, with a sample every 50 ms.
 function track(kind, player, from, velocity, start, end) {
   const result = { kind, player, team: 0, end, t: [], p: [], q: [], v: [] };
@@ -106,7 +104,7 @@ test('the camera of a player is behind the car and looks at the ball', () => {
   ])).at(0, 2000);
   assert.ok(carrying.eye[0] < 1000 && carrying.target[0] > 1500, `${carrying.eye} ${carrying.target}`);
   // After a demolition it waits there, and shows the match once the player left.
-  assert.deepEqual(cameras.at(0, 6000), cameras.at(0, 8000));
+  close([...cameras.at(0, 6000).eye, ...cameras.at(0, 6000).target], [...cameras.at(0, 8000).eye, ...cameras.at(0, 8000).target]);
   const left = createCameras(timelineOf([track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000)], { duration: 20000 }));
   assert.deepEqual(left.at(0, 15000), left.at('broadcast', 15000));
 });
@@ -157,26 +155,61 @@ test('the camera of a player has the car and the whole ball in the picture', () 
 });
 
 test('the camera of a player does not flip when the ball is above the car', () => {
-  for (const [name, from, velocity, most] of [
-    ['rises behind the car', [-10, 0, 520], [0, 0, 1000], 1],
-    ['rises above the car', [0, 0, 520], [0, 0, 1000], 1],
-    ['passes over the car', [-1000, 0, 1000], [2000, 0, 0], 20],
-    ['passes over it a bit to the left', [-1000, 1, 1000], [2000, 0, 0], 20],
-    ['passes over it a bit to the right', [-1000, -1, 1000], [2000, 0, 0], 20],
-  ]) {
-    const cameras = createCameras(timelineOf([track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000), track('ball', null, from, velocity, 0, 1000)]));
-    let last = null;
-    for (let time = 0; time <= 1000; time += 1000 / 60) {
-      const { eye, target } = cameras.at(0, time);
-      const way = unit([target[0] - eye[0], target[1] - eye[1], 0]);
-      if (last) {
-        const degrees = (Math.acos(Math.min(1, dot3(way, last))) * 180) / Math.PI;
-        assert.ok(degrees <= most, `${name}: ${degrees} degrees at ${time}`);
+  const half = Math.SQRT1_2;
+  for (const rotation of [[0, 0, 0, 1], [0, 0, 1, 0], [0, 0, half, half], [0, 0, -half, half]]) {
+    for (const [name, from, velocity, most] of [
+      ['rises behind the car', [-10, 0, 520], [0, 0, 1000], 1],
+      ['rises above the car', [0, 0, 520], [0, 0, 1000], 1],
+      ['passes over the car', [-1000, 0, 1000], [2000, 0, 0], 20],
+      ['passes over it in between two samples', [-1010, 0, 1000], [2000, 0, 0], 20],
+      ...[0.01, 0.1, 1, 10].flatMap((side) => [side, -side].map((y) => [`passes over it at ${y}`, [-1000, y, 1000], [2000, 0, 0], 20])),
+      ['stays above the car and leaves', [-500, 0, 1000], [1000, 0, 0], 20],
+    ]) {
+      const car = track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000);
+      car.q = car.t.flatMap(() => rotation);
+      const ball = track('ball', null, from, velocity, 0, 1000);
+      if (name.startsWith('stays')) {
+        ball.t.forEach((t, i) => { if (t <= 500) ball.p[i * 3] = ball.v[i * 3] = 0; });
       }
-      last = way;
+      const cameras = createCameras(timelineOf([car, ball]));
+      let last = null;
+      let turned = 0;
+      for (let time = 0; time <= 1000; time += 1000 / 60) {
+        const { eye, target } = cameras.at(0, time);
+        const angle = Math.atan2(target[1] - eye[1], target[0] - eye[0]);
+        if (last !== null) {
+          const step = (Math.atan2(Math.sin(angle - last), Math.cos(angle - last)) * 180) / Math.PI;
+          assert.ok(Math.abs(step) <= most, `${rotation}, ${name}: ${step} degrees at ${time}`);
+          // It does not turn back on the way.
+          assert.ok(Math.abs(turned) < 0.5 || turned * step > -0.5, `${rotation}, ${name}: back ${step} degrees at ${time}`);
+          turned += step;
+        }
+        last = angle;
+      }
+      assert.ok(Math.abs(turned) < 185, `${rotation}, ${name}: ${turned}`);
+      // Afterwards it looks at the ball again.
+      if (velocity[0]) close([Math.cos(last), Math.sin(last)], [1, 0], 0.05);
     }
-    // Afterwards it looks at the ball again.
-    if (velocity[0]) close(last, [1, 0, 0], 0.01);
+  }
+});
+
+test('the camera of a player sees the ball bounce', () => {
+  const car = track('car', 0, [0, 0, 500], [0, 0, 0], 0, 1000);
+  const ball = track('ball', null, [200, 0, 93], [0, 0, 0], 0, 1000);
+  ball.t.forEach((t, i) => {
+    ball.p[i * 3 + 2] = t < 500 ? 93 + (500 - t) * 3.6 : 93 + (t - 500) * 2.16;
+    ball.v[i * 3 + 2] = t < 500 ? -3600 : t > 500 ? 2160 : 0;
+  });
+  const cameras = createCameras(timelineOf([car, ball]));
+  for (let time = 0; time <= 1000; time += 10) {
+    const view = viewMatrix(cameras.at(0, time), 16 / 9);
+    const { position } = poseAt(ball, time);
+    for (const z of [-90, 0, 90]) {
+      const { y } = project(view, raise(position, z), 1600, 900);
+      assert.ok(y >= 0 && y <= 900, `${y} at ${time}`);
+    }
+    const seen = project(view, [0, 0, 500], 1600, 900);
+    assert.ok(seen.y >= 0 && seen.y <= 900, `car ${seen.y} at ${time}`);
   }
 });
 

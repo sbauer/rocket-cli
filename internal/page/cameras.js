@@ -7,7 +7,7 @@ const FOCUS_STEP = 50; // Milliseconds between the points of the broadcast camer
 const FOCUS_SPREAD = 9; // How much that path is smoothed, in steps.
 const LOWEST_EYE = 40; // Above the ground.
 const CALM_STEP = 15; // Milliseconds between the moments that players' cameras average.
-const CALM_STEPS = 16; // How many of them, before and after.
+const CALM_TIME = 255; // How far those are from the time of the picture.
 const HALF_VIEW = (29 * Math.PI) / 180; // A bit less than what players' cameras see up and down.
 
 // createCameras returns cameras with an eye, a target, a vertical field of view
@@ -18,6 +18,7 @@ function createCameras(timeline) {
   const cars = (timeline.players || []).map((_, player) =>
     timeline.tracks.filter((track) => track.player === player).sort((a, b) => a.t[0] - b.t[0]));
   const focus = focusPath(timeline, ballAt);
+  const paths = new Map(); // Of the cars that a camera has followed.
   let last = null;
   let orbit = null; // How the viewer has moved the free camera.
 
@@ -37,69 +38,87 @@ function createCameras(timeline) {
     };
   }
 
+  // pathOf returns a car's way at fixed moments, so that the choice of the side
+  // for a half turn is the same in every picture.
+  function pathOf(track) {
+    if (paths.has(track)) return paths.get(track);
+    const start = track.t[0] - CALM_TIME;
+    const path = [];
+    let last = null;
+    for (let t = start; t <= track.end + MAX_ABSENCE + CALM_TIME; t += CALM_STEP) {
+      const { position, rotation } = poseIn(track, t);
+      // Twice the time, because games also correct positions by a bit.
+      const jump = last && isJump(last.position, position, 2 * CALM_STEP);
+      if (jump) last = null;
+      // With the ball on the car, the camera looks where the car is going.
+      const away = minus(ballAt(t), position);
+      const ahead = 250 * Math.exp(-((Math.hypot(...away) / 150) ** 2));
+      const { forward } = axes(rotation);
+      const toBall = unit(away.map((value, i) => value + forward[i] * ahead));
+      const flat = Math.hypot(toBall[0], toBall[1]);
+      // Straight above or below the car, the ball gives no direction. Angles can
+      // go past a half turn, so that the camera also turns and does not flip.
+      let angle = last ? last.angle : Math.atan2(...heading(rotation).slice(0, 2).reverse());
+      if (flat > 1e-6) {
+        const next = Math.atan2(toBall[1], toBall[0]);
+        angle = last ? angle + turnBetween(next - angle) : next;
+      }
+      const part = path.length ? path[path.length - 1].part + (jump ? 1 : 0) : 0;
+      last = { t, position, toBall, flat, angle, part };
+      path.push(last);
+    }
+    paths.set(track, path);
+    return path;
+  }
+
+  function poseIn(track, time) {
+    return poseAt(track, Math.max(track.t[0], Math.min(track.end, time)));
+  }
+
   // behind returns the camera behind a player's car that looks at the ball, and
   // has both in the picture. It averages a short time around the moment, so that
   // it turns calmly.
   function behind(player, time) {
     const track = lastAt(cars[player], time, ({ t }) => t[0]);
     if (!track || time > track.end + MAX_ABSENCE) return broadcast(time);
+    const path = pathOf(track);
+    const now = poseIn(track, time).position;
+    const before = Math.min(path.length - 2, Math.floor((time - path[0].t) / CALM_STEP));
+    // Not across a jump, which can be between two of the moments.
+    const away = (sample) => Math.hypot(...minus(sample.position, now));
+    const { part } = path[away(path[before]) <= away(path[before + 1]) ? before : before + 1];
     const at = [0, 0, 0];
     const way = [0, 0, 0];
-    const ball = [0, 0, 0];
     let total = 0;
-    const poseOf = (moment) => poseAt(track, Math.max(track.t[0], Math.min(track.end, moment)));
-    // The camera also turns, and does not flip, when the ball passes right over
-    // the car. So this averages angles, which can go past a half turn.
-    let start = 0;
     let turned = 0;
     let turnedTotal = 0;
-    for (const direction of [-1, 1]) {
-      let previous = poseOf(time).position; // Not across a jump, in either direction.
-      let angle = start;
-      for (let step = direction < 0 ? 0 : 1; step <= CALM_STEPS; step++) {
-        const moment = time + direction * step * CALM_STEP;
-        const { position, rotation } = poseOf(moment);
-        if (isJump(position, previous, CALM_STEP)) break;
-        previous = position;
-        const weight = 1 - step / (CALM_STEPS + 1);
-        // With the ball on the car, the camera looks where the car is going.
-        const ballNow = ballAt(moment);
-        const away = minus(ballNow, position);
-        const ahead = 250 * Math.exp(-((Math.hypot(...away) / 150) ** 2));
-        const { forward } = axes(rotation);
-        const toBall = unit(away.map((value, i) => value + forward[i] * ahead));
-        for (let i = 0; i < 3; i++) {
-          at[i] += position[i] * weight;
-          way[i] += toBall[i] * weight;
-          ball[i] += ballNow[i] * weight;
-        }
-        total += weight;
-        // The steeper the way to the ball is, the less its direction says.
-        const flat = Math.hypot(toBall[0], toBall[1]);
-        const [x, y] = flat > 1e-6 ? toBall : heading(rotation);
-        const next = Math.atan2(y, x);
-        if (step === 0) {
-          start = next;
-          angle = next;
-        } else {
-          angle += direction * turnBetween(direction * (next - angle));
-        }
-        turned += angle * weight * (flat + 0.01);
-        turnedTotal += weight * (flat + 0.01);
+    const reach = Math.ceil(CALM_TIME / CALM_STEP);
+    for (const sample of path.slice(Math.max(0, before - reach), before + reach + 2)) {
+      const weight = 1 - Math.abs(sample.t - time) / CALM_TIME;
+      if (weight <= 0 || sample.part !== part) continue;
+      for (let i = 0; i < 3; i++) {
+        at[i] += sample.position[i] * weight;
+        way[i] += sample.toBall[i] * weight;
       }
+      total += weight;
+      // The steeper the way to the ball is, the less its direction says.
+      turned += sample.angle * weight * (sample.flat + 0.01);
+      turnedTotal += weight * (sample.flat + 0.01);
     }
     const [x, y, z] = at.map((value) => value / total);
     const [dx, dy] = [Math.cos(turned / turnedTotal), Math.sin(turned / turnedTotal)];
     const rise = Math.max(-0.2, Math.min(0.75, unit(way)[2]));
     const level = Math.sqrt(1 - rise * rise);
     const height = Math.max(45, z + 130 - rise * 190);
-    const [ballX, ballY, ballZ] = ball.map((value) => value / total);
-    const ahead = (ballX - x) * dx + (ballY - y) * dy;
-    // sight returns the lowest and highest angle to the car and the whole ball.
+    // sight returns the lowest and highest angle to the car and the whole ball,
+    // where they are now.
+    const ball = ballAt(time);
+    const ahead = (point) => (point[0] - x) * dx + (point[1] - y) * dy;
+    const [carAhead, ballAhead] = [ahead(now), ahead(ball)];
     const sight = (back) => {
-      const car = Math.atan2(z - height, back);
-      const center = Math.atan2(ballZ - height, back + ahead);
-      const half = Math.asin(Math.min(1, BALL_RADIUS / Math.hypot(ballZ - height, back + ahead)));
+      const car = Math.atan2(now[2] - height, back + carAhead);
+      const center = Math.atan2(ball[2] - height, back + ballAhead);
+      const half = Math.asin(Math.min(1, BALL_RADIUS / Math.hypot(ball[2] - height, back + ballAhead)));
       return [Math.min(car, center - half), Math.max(car, center + half)];
     };
     const fits = ([low, high]) => high - low <= 2 * HALF_VIEW;
@@ -115,11 +134,11 @@ function createCameras(timeline) {
       }
     }
     const [low, high] = sight(back);
-    const reach = back + 700 * level;
-    const look = Math.max(high - HALF_VIEW, Math.min(low + HALF_VIEW, Math.atan2(z + 40 + rise * 420 - height, reach)));
+    const distance = back + 700 * level;
+    const look = Math.max(high - HALF_VIEW, Math.min(low + HALF_VIEW, Math.atan2(z + 40 + rise * 420 - height, distance)));
     return {
       eye: [x - dx * back, y - dy * back, height],
-      target: [x + dx * 700 * level, y + dy * 700 * level, height + Math.tan(look) * reach],
+      target: [x + dx * 700 * level, y + dy * 700 * level, height + Math.tan(look) * distance],
       fov: 66, carScale: 1, near: 15,
     };
   }
