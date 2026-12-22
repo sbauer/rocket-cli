@@ -193,12 +193,14 @@ function createAutoQuality() {
     return change(best);
   }
 
-  // retry forgets what was too slow or needed too much memory, for another size.
+  // retry starts over for another size, but still knows how slow the screen is.
   function retry() {
     highest = names.length - 1;
     best = highest;
     patience = PATIENCE;
     slowed = null;
+    change(Math.max(level, names.indexOf('high')));
+    raised = false;
   }
 
   // limit sets the best quality that there is memory for, if it is lower than the

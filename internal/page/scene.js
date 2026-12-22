@@ -63,6 +63,8 @@ vec3 fog(vec3 c) { return mix(c, haze * .6, smoothstep(9000., 26000., distance(a
 
 void main() {
   vec3 n = normalize(facing), look = normalize(eye - at);
+  // From behind, stands would hide the field from a low camera.
+  if (kind == 3 && dot(n, look) < 0.) discard;
   if (kind == 6) { result = vec4(mix(haze * .6, night, smoothstep(-.05, .45, normalize(local).z)), 1.); return; }
   if (kind == 5) { float a = color.a * (1. - smoothstep(.1, 1., length(facing))); result = vec4(color.rgb * a, 0.); return; }
   if (kind == 4) {
@@ -545,7 +547,7 @@ function goalMesh({ y, goal, rim }) {
   return out;
 }
 
-// standMesh returns the stands around the field. The paint is the distance along
+// standMesh returns the stands around the field, which face it. The paint is the distance along
 // them and how far back they go, or a negative number on the boards in front.
 function standMesh({ x, y, goal }) {
   const out = [];
@@ -556,7 +558,8 @@ function standMesh({ x, y, goal }) {
   for (let i = 0; i < 4; i++) {
     const k = (i + 1) % 4;
     const size = Math.hypot(inner[k][0] - inner[i][0], inner[k][1] - inner[i][1]) / 2;
-    quad(out, [[...inner[i], 0], [...inner[k], 0], [...inner[k], 170], [...inner[i], 170]], null, null, [-size, size, size, -size].map((u) => [u, -1, 0, 0]));
+    const outside = [inner[i][0] + inner[k][0], inner[i][1] + inner[k][1], 85];
+    quad(out, [[...inner[i], 0], [...inner[k], 0], [...inner[k], 170], [...inner[i], 170]], outside, null, [-size, size, size, -size].map((u) => [u, -1, 0, 0]));
     quad(out, [[...inner[i], 170], [...inner[k], 170], [...outer[k], 1750], [...outer[i], 1750]], [0, 0, -99999], null,
       [[-size, 0], [size, 0], [size + back, 3000], [-size - back, 3000]].map(([u, v]) => [u, v, 0, 0]));
   }
@@ -659,4 +662,4 @@ function project(view, point, width, height) {
   return w <= 1 ? null : { x: ((at(0) / w + 1) / 2) * width, y: ((1 - at(1) / w) / 2) * height, depth: w };
 }
 
-if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, createScene, goalMesh, minus, project, raise, unit, viewMatrix, wallMesh };
+if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, createScene, goalMesh, minus, project, raise, standMesh, unit, viewMatrix, wallMesh };

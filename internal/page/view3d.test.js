@@ -162,6 +162,48 @@ test('the free camera starts where the last one was, and stays in reach', () => 
   close(cameras.at('free', 1000).eye, eye, 0.01);
 });
 
+test('the free camera sees the ball past the stands', () => {
+  // The shader leaves out stands that are seen from behind.
+  const stands = corners(standMesh(STANDARD_FIELD));
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  // hits returns whether a triangle is between two points.
+  const hits = (from, to, [a, b, c]) => {
+    const [way, ab, ac, start] = [minus(to, from), minus(b, a), minus(c, a), minus(from, a)];
+    const p = cross(way, ac);
+    const size = dot(ab, p);
+    if (Math.abs(size) < 1e-9) return false;
+    const u = dot(start, p) / size;
+    const q = cross(start, ab);
+    const v = dot(way, q) / size;
+    const t = dot(ac, q) / size;
+    return u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < 1;
+  };
+  let behind = 0;
+  const ball = [0, 0, 92];
+  const cameras = createCameras(timelineOf([track('ball', null, ball, [0, 0, 0], 0, 1000)]));
+  for (let turn = 0; turn < 6.3; turn += 0.2) {
+    for (const down of [-1, -0.3, -0.2, 0, 0.5]) {
+      for (const zoom of [0.5, 0.8, 1, 1.5]) {
+        cameras.at('broadcast', 0);
+        cameras.at('free', 0);
+        cameras.turn(turn, down);
+        cameras.zoom(zoom);
+        const { eye } = cameras.at('free', 0);
+        for (let i = 0; i < stands.length; i += 3) {
+          const normal = stands[i].slice(3, 6);
+          if (!hits(eye, ball, [0, 1, 2].map((k) => stands[i + k].slice(0, 3)))) continue;
+          behind++;
+          assert.ok(dot(normal, minus(eye, stands[i])) < 0, `the stands hide the ball from ${eye}`);
+        }
+      }
+    }
+  }
+  assert.ok(behind > 0);
+  // All of them face the field.
+  for (const [x, y, , nx, ny] of stands) assert.ok(x * nx + y * ny < 0, `${[x, y]} faces ${[nx, ny]}`);
+});
+
 test('the automatic quality follows the speed of the computer', () => {
   // run draws pictures on a computer that takes a time for each quality, and
   // returns the quality it ends with and how often that changed.
@@ -198,7 +240,7 @@ test('the automatic quality follows the speed of the computer', () => {
   steady.limit('medium');
   assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 5000), ['medium', 0]);
   steady.retry();
-  assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 200), ['ultra', 2]);
+  assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 200), ['ultra', 1]);
 
   // A slowdown from before a resize does not count after it.
   for (const again of [true, false]) {
@@ -211,6 +253,7 @@ test('the automatic quality follows the speed of the computer', () => {
       resized.add(33);
       assert.ok(again ? resized.name in QUALITIES : resized.name === 'low', resized.name);
     }
+    assert.equal(resized.name, again ? 'ultra' : 'low');
   }
 });
 
