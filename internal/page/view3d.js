@@ -65,15 +65,8 @@ function createView3d({ scene: canvas, names, camera, quality }, timeline, redra
     const from = cameras.at(choice(), state.time);
     const view = scene.render(state, from);
     context.clearRect(0, 0, width, height);
-    const cars = [];
-    for (const car of state.cars) {
-      const at = project(view, car.position, width, height);
-      const top = project(view, raise(car.position, 45 * from.carScale), width, height);
-      // The camera behind a player needs no name.
-      if (!at || !top || at.x < 0 || at.x > width || at.y < 0 || at.y > height || car.player === choice()) continue;
-      cars.push({ car, x: at.x, top: top.y - 4, bottom: 2 * at.y - top.y + 4 });
-    }
-    tags.draw(state.time, cars);
+    // The camera behind a player needs no name.
+    tags.draw(state.time, placeCars(state.cars.filter(({ player }) => player !== choice()), view, from, width, height));
   }
 
   // played takes the time between two pictures, so that the automatic quality
@@ -139,6 +132,18 @@ function createView3d({ scene: canvas, names, camera, quality }, timeline, redra
     played, render, resize,
     nextCamera: () => choose(camera.options[(camera.selectedIndex + 1) % camera.options.length].value),
   };
+}
+
+// placeCars returns where cars are in a picture, for their tags.
+function placeCars(cars, view, { carScale }, width, height) {
+  const placed = [];
+  for (const car of cars) {
+    const at = project(view, car.position, width, height);
+    const top = project(view, raise(car.position, 45 * carScale), width, height);
+    if (!at || !top || at.x < 0 || at.x > width || at.y < 0 || at.y > height) continue;
+    placed.push({ car, x: at.x, top: top.y - 4, bottom: 2 * at.y - top.y + 4 });
+  }
+  return placed;
 }
 
 // createAutoQuality finds the best quality that a computer draws smoothly, from

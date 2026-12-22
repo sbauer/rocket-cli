@@ -45,5 +45,9 @@ jobs:
         run: go test -mod=readonly -race ./...
       - name: Test page scripts
         run: node --test internal/page/*.test.js
+      - name: Make a video in Chrome
+        run: go test -mod=readonly -count=1 -v -run TestInstalledBrowser ./internal/video
+        env:
+          ROCKET_BROWSER: google-chrome
       - name: Build
         run: go build -mod=readonly ./...

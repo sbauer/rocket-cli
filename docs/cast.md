@@ -49,6 +49,27 @@ The stadium, cars and ball are simple shapes, not the ones from the game. The
 size of the field and goals is right, but the replay's arena and car bodies are
 not shown.
 
+## Videos
+
+`rocket cast --format mp4 match.replay` writes `match.mp4`, a video of the whole
+match in 3D from the broadcast camera, with the score, clock, goals and
+demolitions. There is no sound.
+
+| `--quality` | Size | Pictures per second | A match of 6.5 minutes |
+| --- | --- | --- | --- |
+| `low` | 1280 × 720 | 30 | up to 150 MB |
+| `medium` | 1920 × 1080 | 30 | up to 300 MB |
+| `high` (default) | 1920 × 1080 | 60 | up to 500 MB |
+| `ultra` | 3840 × 2160 | 60 | up to 1.7 GB |
+
+This needs Chrome, Edge, Chromium, Brave or Firefox on the same computer, and
+nothing else. The browser draws and encodes the video without a window, with an
+empty profile of its own that is deleted afterwards. The replay stays on the
+computer. Set `ROCKET_BROWSER` to the program of a browser to choose it.
+
+How long it takes depends on the graphics card. `high` takes about half as long
+as the match on an Apple silicon Mac.
+
 ## Keyboard
 
 | Key | Action |

@@ -26,9 +26,13 @@ func TestCast(t *testing.T) {
 		{"no arguments", nil, 2, "", "exactly one"},
 		{"two replays", []string{"match.replay", "match.replay"}, 2, "", "exactly one"},
 		{"invalid crc", []string{"--crc", "sometimes", "match.replay"}, 2, "", "invalid --crc"},
+		{"invalid format", []string{"--format", "avi", "match.replay"}, 2, "", "invalid --format"},
+		{"invalid quality", []string{"--format", "mp4", "--quality", "best", "match.replay"}, 2, "", "invalid --quality"},
+		{"quality of a page", []string{"--quality", "high", "match.replay"}, 2, "", "add --format mp4"},
+		{"no browser", []string{"--format", "mp4", "match.replay"}, 1, "", "ROCKET_BROWSER"},
 		{"missing replay", []string{"./missing.replay"}, 1, "", "missing.replay"},
 		{"not a replay", []string{"match.txt"}, 1, "", "match.txt"},
-		{"missing directory", []string{"-o", "missing/match.html", "match.replay"}, 1, "", "write page"},
+		{"missing directory", []string{"-o", "missing/match.html", "match.replay"}, 1, "", `write "missing/match.html"`},
 		{"same file", []string{"-o", "match.replay", "match.replay"}, 1, "", `overwrite the replay "match.replay"`},
 		{
 			// Some systems reject this name for the same file because of its length.
@@ -37,6 +41,7 @@ func TestCast(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			t.Setenv("ROCKET_BROWSER", "missing-browser")
 			for name, content := range map[string][]byte{"match.replay": fixture, "match.txt": []byte("not a replay")} {
 				if err := os.WriteFile(name, content, 0600); err != nil {
 					t.Fatal(err)
