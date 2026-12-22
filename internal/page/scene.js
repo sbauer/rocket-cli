@@ -64,7 +64,7 @@ vec3 fog(vec3 c) { return mix(c, haze * .6, smoothstep(9000., 26000., distance(a
 void main() {
   vec3 n = normalize(facing), look = normalize(eye - at);
   if (kind == 6) { result = vec4(mix(haze * .6, night, smoothstep(-.05, .45, normalize(local).z)), 1.); return; }
-  if (kind == 5) { float a = color.a * smoothstep(1., .1, length(facing)); result = vec4(color.rgb * a, 0.); return; }
+  if (kind == 5) { float a = color.a * (1. - smoothstep(.1, 1., length(facing))); result = vec4(color.rgb * a, 0.); return; }
   if (kind == 4) {
     // The walls between the camera and the match nearly vanish.
     float inside = smoothstep(-.02, .08, dot(n, look));
@@ -152,11 +152,14 @@ function createScene(canvas, timeline) {
   const noShadow = shadowMap(gl, 1); // The shader needs one even if it is not used.
   const boosts = (timeline.players || []).map((_, player) => (timeline.boost || []).filter((change) => change.player === player));
   const limit = gl.getParameter(gl.MAX_SAMPLES);
+  const maxSize = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   let quality = null;
   let shadow = null;
   let target = null;
+  let complete = false;
 
-  // resize sets the size of the picture in pixels, and its quality.
+  // resize sets the size of the picture in pixels, and its quality. It returns
+  // whether the graphics card has the memory for that.
   function resize(width, height, next) {
     if (quality !== next) {
       quality = next;
@@ -166,7 +169,7 @@ function createScene(canvas, timeline) {
       }
       shadow = quality.shadow ? shadowMap(gl, quality.shadow) : null;
     } else if (canvas.width === width && canvas.height === height) {
-      return;
+      return complete;
     }
     canvas.width = width;
     canvas.height = height;
@@ -175,6 +178,7 @@ function createScene(canvas, timeline) {
       gl.deleteRenderbuffer(target.depth);
       gl.deleteFramebuffer(target.frame);
     }
+    while (gl.getError() !== gl.NO_ERROR); // Only errors from here on count.
     const samples = Math.min(limit, quality.samples);
     const buffer = (format, attachment) => {
       const created = gl.createRenderbuffer();
@@ -186,6 +190,9 @@ function createScene(canvas, timeline) {
     const frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     target = { frame, color: buffer(gl.RGBA8, gl.COLOR_ATTACHMENT0), depth: buffer(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT) };
+    complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR &&
+      gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
+    return complete;
   }
 
   function draw(mesh, uniforms, { kind, model = IDENTITY, tint = TEAMS.none }) {
@@ -301,7 +308,7 @@ function createScene(canvas, timeline) {
     return track && poseAt(track, Math.min(goal.t, track.end)).position;
   }
 
-  return { render, resize };
+  return { maxSize, render, resize };
 }
 
 // Glowing shapes. Each corner has a position, a place within the shape and a color.
@@ -650,4 +657,4 @@ function project(view, point, width, height) {
   return w <= 1 ? null : { x: ((at(0) / w + 1) / 2) * width, y: ((1 - at(1) / w) / 2) * height, depth: w };
 }
 
-if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, goalMesh, minus, project, raise, unit, viewMatrix, wallMesh };
+if (typeof module !== 'undefined') module.exports = { GOAL_HEIGHT, QUALITIES, createScene, goalMesh, minus, project, raise, unit, viewMatrix, wallMesh };

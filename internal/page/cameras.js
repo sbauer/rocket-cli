@@ -5,6 +5,7 @@
 
 const FOCUS_STEP = 50; // Milliseconds between the points of the broadcast camera's path.
 const FOCUS_SPREAD = 9; // How much that path is smoothed, in steps.
+const LOWEST_EYE = 40; // Above the ground.
 
 // createCameras returns cameras with an eye, a target, a vertical field of view
 // in degrees, and how many times their real size cars are drawn.
@@ -40,12 +41,13 @@ function createCameras(timeline) {
     const at = [0, 0, 0];
     const way = [0, 0, 0];
     let total = 0;
+    const poseOf = (moment) => poseAt(track, Math.max(track.t[0], Math.min(track.end, moment)));
     for (const direction of [-1, 1]) {
-      let previous = null;
+      let previous = poseOf(time).position; // Not across a jump, in either direction.
       for (let step = direction < 0 ? 0 : 1; step <= 8; step++) {
         const moment = time + direction * step * 30;
-        const { position, rotation } = poseAt(track, Math.max(track.t[0], Math.min(track.end, moment)));
-        if (previous && isJump(position, previous, 30)) break;
+        const { position, rotation } = poseOf(moment);
+        if (isJump(position, previous, 30)) break;
         previous = position;
         const weight = 1 - step / 9;
         // With the ball on the car, the camera looks where the car is going.
@@ -75,7 +77,7 @@ function createCameras(timeline) {
     const { target, turn, rise, away } = orbit;
     const flat = Math.cos(rise) * away;
     return {
-      eye: [target[0] - Math.cos(turn) * flat, target[1] - Math.sin(turn) * flat, Math.max(40, target[2] + Math.sin(rise) * away)],
+      eye: [target[0] - Math.cos(turn) * flat, target[1] - Math.sin(turn) * flat, Math.max(LOWEST_EYE, target[2] + Math.sin(rise) * away)],
       target, fov: orbit.fov, near: 15,
       carScale: 1 + 0.4 * Math.max(0, Math.min(1, (away - 2000) / 6000)),
     };
@@ -100,8 +102,10 @@ function createCameras(timeline) {
   // turn and zoom move the free camera around what it looks at.
   function turn(right, down) {
     if (!orbit) return;
+    // It can go down to the ground, also when it looks up from there.
+    const lowest = Math.asin(Math.max(-1, Math.min(1, (LOWEST_EYE - orbit.target[2]) / orbit.away)));
     orbit.turn += right;
-    orbit.rise = Math.max(0.02, Math.min(1.5, orbit.rise + down));
+    orbit.rise = Math.max(-1.5, lowest, Math.min(1.5, orbit.rise + down));
   }
 
   function zoom(factor) {

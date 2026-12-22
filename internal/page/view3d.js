@@ -6,9 +6,10 @@
 const MAX_PIXELS = 12e6; // Of the scene, which needs up to 32 bytes for each.
 const DRAG_START = 4;
 
-// createView3d takes the elements of the view and a function to call when it has
-// to be drawn again. It returns null if the browser cannot draw in 3D.
-function createView3d({ scene: canvas, names, camera, quality }, timeline, redraw) {
+// createView3d takes the elements of the view, and functions to call when it has
+// to be drawn again and when it cannot be drawn anymore. It returns null if the
+// browser cannot draw in 3D.
+function createView3d({ scene: canvas, names, camera, quality }, timeline, redraw, fail) {
   const scene = createScene(canvas, timeline);
   if (!scene) return null;
   const context = names.getContext('2d');
@@ -18,15 +19,33 @@ function createView3d({ scene: canvas, names, camera, quality }, timeline, redra
   let width = 0;
   let height = 0;
 
+  // resizeScene returns whether the scene can be drawn in a quality.
+  function resizeScene(name, ratio) {
+    const scale = Math.min(QUALITIES[name].scale * ratio, Math.sqrt(MAX_PIXELS / (width * height)),
+      scene.maxSize / width, scene.maxSize / height);
+    return scene.resize(Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale)), QUALITIES[name]);
+  }
+
   function resize() {
-    const name = quality.value === 'auto' ? auto.name : quality.value;
     const ratio = window.devicePixelRatio || 1;
+    if (width !== names.clientWidth || height !== names.clientHeight) auto.retry();
     width = names.clientWidth;
     height = names.clientHeight;
-    quality.options[0].textContent = quality.value === 'auto' ? `Auto (${name})` : 'Auto';
+    const automatic = quality.value === 'auto';
+    if (width && height) {
+      // With too little memory for a quality, a lower one can still work.
+      const levels = Object.keys(QUALITIES);
+      let level = levels.indexOf(automatic ? auto.name : quality.value);
+      while (level >= 0 && !resizeScene(levels[level], ratio)) level--;
+      if (level < 0) {
+        fail();
+        return;
+      }
+      if (automatic) auto.limit(levels[level]);
+      else quality.value = levels[level];
+    }
+    quality.options[0].textContent = automatic ? `Auto (${auto.name})` : 'Auto';
     if (!width || !height) return;
-    const scale = Math.min(QUALITIES[name].scale * ratio, Math.sqrt(MAX_PIXELS / (width * height)));
-    scene.resize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), QUALITIES[name]);
     names.width = Math.round(width * ratio);
     names.height = Math.round(height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -116,13 +135,27 @@ function createView3d({ scene: canvas, names, camera, quality }, timeline, redra
 // createAutoQuality finds the best quality that a computer draws smoothly, from
 // the time between pictures. add returns whether the quality changed.
 function createAutoQuality() {
+  const PATIENCE = 15; // How often it has to be fast before a quality that was too slow gets another try.
   const names = Object.keys(QUALITIES);
   let level = names.indexOf('high');
-  let best = names.length - 1; // The best quality that was not too slow.
+  let highest = names.length - 1; // The best quality that there is memory for.
+  let best = highest; // The best quality that was not too slow.
+  let patience = PATIENCE;
+  let fast = 0; // How often it was fast since the last change.
+  let raised = false; // Whether that change was to a better quality.
   let pace = 1000 / 60; // How often the screen shows a picture at most.
   let slowed = null; // Where it became too slow, and how slow it was.
   let gaps = [];
   let skipped = 0;
+
+  function change(next) {
+    raised = next > level;
+    level = next;
+    fast = 0;
+    skipped = 0;
+    gaps = [];
+    return true;
+  }
 
   function add(gap) {
     // The first pictures after a change take longer.
@@ -134,28 +167,49 @@ function createAutoQuality() {
     if (gaps.length < 40) return false;
     const typical = gaps.sort((a, b) => a - b)[28];
     gaps = [];
-    const before = level;
     if (typical <= pace * 1.25) {
       slowed = null;
-      level = Math.min(best, level + 1);
-    } else if (level > 0) {
-      slowed = slowed || { level, typical };
-      level--;
-      best = level;
-    } else if (slowed && typical > 0.85 * slowed.typical) {
-      // Drawing less did not help, so it is the screen that is slow, for example
-      // to save power.
-      pace = typical;
-      level = slowed.level;
-      best = level;
-      slowed = null;
+      pace = Math.max(1000 / 60, Math.min(pace, typical));
+      fast++;
+      if (raised && fast >= PATIENCE) patience = PATIENCE;
+      if (level === highest || (level === best && fast < patience)) return false;
+      best = Math.max(best, level + 1);
+      return change(level + 1);
     }
-    if (level === before) return false;
-    skipped = 0;
-    return true;
+    fast = 0;
+    if (level > 0) {
+      // Each try that fails makes the next one wait longer.
+      if (raised) patience *= 2;
+      slowed = slowed || { level, typical };
+      best = level - 1;
+      return change(level - 1);
+    }
+    if (!slowed || typical <= 0.85 * slowed.typical) return false;
+    // Drawing less did not help, so it is the screen that is slow, for example to
+    // save power.
+    pace = typical;
+    best = slowed.level;
+    slowed = null;
+    return change(best);
   }
 
-  return { add, get name() { return names[level]; } };
+  // retry forgets what was too slow, such as when the size changes.
+  function retry() {
+    best = highest;
+    patience = PATIENCE;
+  }
+
+  // limit sets the best quality that there is memory for, if it is lower than the
+  // current one.
+  function limit(name) {
+    const next = names.indexOf(name);
+    if (next >= level) return;
+    highest = next;
+    best = next;
+    change(next);
+  }
+
+  return { add, limit, retry, get name() { return names[level]; } };
 }
 
-if (typeof module !== 'undefined') module.exports = { createAutoQuality };
+if (typeof module !== 'undefined') module.exports = { createAutoQuality, createView3d };

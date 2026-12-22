@@ -89,7 +89,7 @@
     if (!view3d) {
       const parts = { scene: element('scene'), names: element('names'), camera: element('camera'), quality: element('quality') };
       parts.scene.addEventListener('webglcontextlost', no3d);
-      view3d = createView3d(parts, timeline, () => { changed = true; });
+      view3d = createView3d(parts, timeline, () => { changed = true; }, no3d);
       if (!view3d) {
         no3d();
         return;
@@ -139,11 +139,13 @@
   element('notice').hidden = fieldOf(timeline.map) !== null;
 
   document.documentElement.style.setProperty('--aspect', renderer.aspect);
-  new ResizeObserver(() => {
+  const resized = new ResizeObserver(() => {
     renderer.resize();
     if (in3d) view3d.resize();
     show();
-  }).observe(element('field'));
+  });
+  // The 3D view fills the stage, whose size can change without the field's.
+  for (const id of ['field', 'view3d']) resized.observe(element(id));
   setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);
   requestAnimationFrame(frame);
 })();

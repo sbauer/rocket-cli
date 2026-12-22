@@ -7,7 +7,7 @@ const test = require('node:test');
 Object.assign(globalThis, require('./playback.js'), require('./field.js'), require('./renderer.js'));
 Object.assign(globalThis, require('./scene.js'));
 const { createCameras } = require('./cameras.js');
-const { createAutoQuality } = require('./view3d.js');
+const { createAutoQuality, createView3d } = require('./view3d.js');
 
 const close = (got, want, within = 1e-6) => got.forEach((value, i) =>
   assert.ok(Math.abs(value - want[i]) <= within, `got ${got}, want ${want}`));
@@ -109,6 +109,30 @@ test('the camera of a player is behind the car and looks at the ball', () => {
   assert.deepEqual(left.at(0, 15000), left.at('broadcast', 15000));
 });
 
+test('a camera does not move before a car jumps', () => {
+  const jumping = track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000);
+  for (let i = 0; i < jumping.t.length; i++) if (jumping.t[i] >= 500) jumping.p[i * 3] = 3000;
+  const cameras = createCameras(timelineOf([jumping, track('ball', null, [0, 4000, 93], [0, 0, 0], 0, 1000)]));
+  close(cameras.at(0, 490).eye, cameras.at(0, 200).eye, 5);
+  close(cameras.at(0, 510).eye, cameras.at(0, 800).eye, 5);
+});
+
+test('turning a camera that looks up does not raise it', () => {
+  const cameras = createCameras(timelineOf([
+    track('ball', null, [0, 300, 917], [0, 0, 0], 0, 1000),
+    track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000),
+  ]));
+  const { eye, target } = cameras.at(0, 500);
+  assert.ok(target[2] > eye[2] + 200, `${eye} ${target}`);
+  cameras.at('free', 500);
+  cameras.turn(0.02, 0);
+  assert.ok(Math.abs(cameras.at('free', 500).eye[2] - eye[2]) < 1);
+  cameras.turn(0, 9);
+  assert.ok(cameras.at('free', 500).eye[2] > target[2]);
+  cameras.turn(0, -9);
+  close([cameras.at('free', 500).eye[2]], [40], 0.01);
+});
+
 test('the free camera starts where the last one was, and stays in reach', () => {
   const cameras = createCameras(timelineOf([track('ball', null, [0, 1000, 93], [0, 0, 0], 0, 10000)]));
   const { eye, target } = cameras.at('broadcast', 1000);
@@ -130,10 +154,9 @@ test('the free camera starts where the last one was, and stays in reach', () => 
 test('the automatic quality follows the speed of the computer', () => {
   // run draws pictures on a computer that takes a time for each quality, and
   // returns the quality it ends with and how often that changed.
-  const run = (times, screen) => {
-    const auto = createAutoQuality();
+  const run = (times, screen, auto = createAutoQuality(), count = 600) => {
     let changes = 0;
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < count; i++) {
       if (auto.add(Math.ceil(times[auto.name] / screen) * screen)) changes++;
     }
     return [auto.name, changes];
@@ -146,4 +169,63 @@ test('the automatic quality follows the speed of the computer', () => {
   assert.deepEqual(run(computer(30, 60, 120, 240), 1000 / 60), ['low', 2]);
   // At 30 pictures a second to save power, less quality would not help.
   assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 30), ['high', 3]);
+
+  // It gets better again after something else slowed the computer down.
+  const auto = createAutoQuality();
+  assert.equal(run(computer(16, 30, 40, 60), 1000 / 60, auto)[0], 'low');
+  assert.equal(run(computer(1, 2, 4, 8), 1000 / 60, auto, 4000)[0], 'ultra');
+
+  // Tries of a quality that stays too slow get rare.
+  const steady = createAutoQuality();
+  const [, first] = run(computer(2, 4, 9, 20), 1000 / 60, steady, 10000);
+  const [, later] = run(computer(2, 4, 9, 20), 1000 / 60, steady, 10000);
+  assert.ok(first <= 10 && later <= 4, `${first} and ${later} changes`);
+
+  // Another size gets a new try, but not a quality without enough memory.
+  steady.retry();
+  assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 100), ['ultra', 1]);
+  steady.limit('medium');
+  steady.retry();
+  assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 5000), ['medium', 0]);
+});
+
+// fakeGL has a graphics card on which framebuffers up to a size work.
+function fakeGL(canvas, largest) {
+  const values = {
+    MAX_SAMPLES: 4, MAX_RENDERBUFFER_SIZE: 2048, MAX_VIEWPORT_DIMS: [4096, 4096], NO_ERROR: 0, FRAMEBUFFER_COMPLETE: 1, ACTIVE_UNIFORMS: 0,
+    getError: () => 0,
+    getParameter: (value) => value,
+    getProgramParameter: (_, value) => (value === 0 ? 0 : true),
+    checkFramebufferStatus: () => (canvas.width * canvas.height <= largest ? 1 : 2),
+  };
+  return new Proxy(values, {
+    get: (target, name) => {
+      if (name === 'drawingBufferWidth') return canvas.width;
+      if (name === 'drawingBufferHeight') return canvas.height;
+      return name in target ? target[name] : () => ({});
+    },
+  });
+}
+
+test('too little memory for a quality leads to a lower one, or back to 2D', () => {
+  globalThis.window = { devicePixelRatio: 2 };
+  globalThis.Option = class {};
+  globalThis.createCameras = createCameras;
+  globalThis.createTags = () => ({ resize() {}, draw() {} });
+  const setup = (value, largest) => {
+    const scene = { width: 0, height: 0 };
+    const gl = fakeGL(scene, largest);
+    scene.getContext = () => gl;
+    const names = { clientWidth: 1600, clientHeight: 900, style: {}, addEventListener() {}, getContext: () => ({ setTransform() {} }) };
+    const camera = { value: 'broadcast', append() {}, addEventListener() {} };
+    const quality = { value, options: [{}], addEventListener() {} };
+    let failed = 0;
+    createView3d({ scene, names, camera, quality }, timelineOf([]), () => {}, () => failed++).resize();
+    return { failed, value: quality.value, text: quality.options[0].textContent, width: scene.width };
+  };
+  // No side is longer than the graphics card can draw.
+  assert.deepEqual(setup('high', Infinity), { failed: 0, value: 'high', text: 'Auto', width: 2048 });
+  assert.deepEqual(setup('high', 1.5e6), { failed: 0, value: 'low', text: 'Auto', width: 1600 });
+  assert.deepEqual(setup('auto', 1.5e6).text, 'Auto (low)');
+  assert.equal(setup('auto', 1e5).failed, 1);
 });
