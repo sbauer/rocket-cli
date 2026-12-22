@@ -4,7 +4,7 @@ go 1.24.0
 
 require (
 	github.com/ncruces/go-sqlite3 v0.32.0
-	github.com/sbauer/go-rocket v0.0.0-20261222002222-0b8701c4b599
+	github.com/sbauer/go-rocket v0.0.0-20261222002623-0c919a888631
 )
 
 require (
