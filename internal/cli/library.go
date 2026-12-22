@@ -23,6 +23,12 @@ type libraryReplay struct {
 	err      error
 }
 
+type replayMetadata struct {
+	name       *string // Nil when the replay has no saved name.
+	properties map[string]*rocket.Property
+	match      rocket.MatchData
+}
+
 func replays(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		_, err := io.WriteString(stdout, replaysHelp)
@@ -35,6 +41,7 @@ func replays(args []string, stdout, stderr io.Writer) error {
 	flags.SetOutput(io.Discard)
 	dir := flags.String("dir", "", "Replay library directory")
 	crc := flags.String("crc", "always", "CRC validation: always, never, or on-error")
+	format := flags.String("format", "table", "Output format: table or json")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, err := io.WriteString(stdout, replaysHelp)
@@ -44,6 +51,9 @@ func replays(args []string, stdout, stderr io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return &usageError{fmt.Errorf("replays list takes no positional arguments")}
+	}
+	if *format != "table" && *format != "json" {
+		return &usageError{fmt.Errorf("invalid --format %q (want table or json)", *format)}
 	}
 	mode, err := crcMode(*crc)
 	if err != nil {
@@ -57,10 +67,21 @@ func replays(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if *format == "json" {
+		return writeJSON(stdout, newLibraryJSON(directory, files, mode, stderr))
+	}
+	return writeLibraryTable(stdout, stderr, directory, files, mode)
+}
+
+func writeLibraryTable(stdout, stderr io.Writer, directory string, files []libraryReplay, crc parsers.CRCValidationMode) error {
 	table := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(table, "Position\tFile\tName\tDate\tMap\tMode\tBlue\tOrange\tStatus")
 	for i, file := range files {
-		name, match, err := libraryMetadata(file, mode)
+		metadata, err := libraryMetadata(file, crc)
+		name, match := "", metadata.match
+		if metadata.name != nil {
+			name = *metadata.name
+		}
 		status := "ok"
 		if err != nil {
 			fmt.Fprintf(stderr, "rocket: library metadata: %s\n", text(err.Error()))
@@ -75,9 +96,10 @@ func replays(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("write replay list: %w", err)
 	}
 	if len(files) == 0 {
-		_, err = fmt.Fprintf(stdout, "No replays found in %s.\n", text(directory))
+		_, err := fmt.Fprintf(stdout, "No replays found in %s.\n", text(directory))
+		return err
 	}
-	return err
+	return nil
 }
 
 func scanLibrary(dir string) ([]libraryReplay, error) {
@@ -109,25 +131,26 @@ func scanLibrary(dir string) ([]libraryReplay, error) {
 	return files, nil
 }
 
-func libraryMetadata(file libraryReplay, crc parsers.CRCValidationMode) (string, rocket.MatchData, error) {
+func libraryMetadata(file libraryReplay, crc parsers.CRCValidationMode) (replayMetadata, error) {
 	if file.err != nil {
-		return "", rocket.MatchData{}, file.err
+		return replayMetadata{}, file.err
 	}
 	replay, err := parseReplay(file.path, crc, false)
 	if err != nil {
-		return "", rocket.MatchData{}, err
+		return replayMetadata{}, err
 	}
-	name := ""
+	metadata := replayMetadata{properties: replay.Properties}
 	if property := replay.Properties["ReplayName"]; property != nil {
 		if value, ok := property.Value.(string); ok {
-			name = value
+			metadata.name = &value
 		}
 	}
 	match, err := replay.MatchData()
 	if err != nil {
-		return name, rocket.MatchData{}, fmt.Errorf("match data in %q: %w", file.path, err)
+		return metadata, fmt.Errorf("match data in %q: %w", file.path, err)
 	}
-	return name, match, nil
+	metadata.match = match
+	return metadata, nil
 }
 
 func resolveReplay(selector, override string, crc parsers.CRCValidationMode, stderr io.Writer) (string, error) {
@@ -164,12 +187,12 @@ func resolveReplay(selector, override string, crc parsers.CRCValidationMode, std
 	matches := make([]string, 0)
 	for _, file := range files {
 		base := filepath.Base(file.path)
-		name, _, metadataErr := libraryMetadata(file, crc)
+		metadata, metadataErr := libraryMetadata(file, crc)
 		if metadataErr != nil {
 			fmt.Fprintf(stderr, "rocket: library metadata: %s\n", text(metadataErr.Error()))
 		}
 		if selector == base || selector == strings.TrimSuffix(base, filepath.Ext(base)) ||
-			(name != "" && selector == name) {
+			(metadata.name != nil && *metadata.name != "" && selector == *metadata.name) {
 			matches = append(matches, file.path)
 		}
 	}
@@ -255,9 +278,11 @@ Ties are ordered by filename. Positions are 1-based and may change as files chan
 Options:
   --dir directory              Library override (then ROCKET_REPLAY_DIR, then discovery)
   --crc always|never|on-error   CRC validation (default: always)
+  --format table|json          Output format (default: table)
   --help                       Show this help
 
 Select with: rocket summary [--dir directory] <latest|position|name>
 Local files take precedence. Names match exact filenames, stems, or ReplayName.
 Unreadable metadata produces a marked row and a diagnostic, without hiding other files.
+JSON marks these replays with "status": "unreadable" and gives the reason in "error".
 `
