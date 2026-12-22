@@ -134,7 +134,7 @@ const SHADOW_FRAGMENT = `#version 300 es
 precision mediump float; void main() {}`;
 
 // createScene returns null if the browser has no WebGL 2, and throws an error if
-// that cannot compile the shaders.
+// that cannot compile the shaders or has no memory for the arena.
 function createScene(canvas, timeline) {
   // Smoothed edges can only be copied to a canvas with the same format, which has
   // transparency. Every pixel is opaque.
@@ -153,6 +153,8 @@ function createScene(canvas, timeline) {
   };
   const glow = upload(gl, []);
   const noShadow = shadowMap(gl, 1); // The shader needs one even if it is not used.
+  const problem = gl.getError();
+  if (problem !== gl.NO_ERROR) throw new Error(`the arena cannot be loaded (WebGL error ${problem})`);
   const boosts = (timeline.players || []).map((_, player) => (timeline.boost || []).filter((change) => change.player === player));
   const limit = gl.getParameter(gl.MAX_SAMPLES);
   const maxSize = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));

@@ -6,6 +6,7 @@
 const FOCUS_STEP = 50; // Milliseconds between the points of the broadcast camera's path.
 const FOCUS_SPREAD = 9; // How much that path is smoothed, in steps.
 const LOWEST_EYE = 40; // Above the ground.
+const HALF_VIEW = (29 * Math.PI) / 180; // A bit less than what players' cameras see up and down.
 
 // createCameras returns cameras with an eye, a target, a vertical field of view
 // in degrees, and how many times their real size cars are drawn.
@@ -18,8 +19,9 @@ function createCameras(timeline) {
   let last = null;
   let orbit = null; // How the viewer has moved the free camera.
 
+  // With several balls, it is the newest one that is still there.
   function ballAt(time) {
-    const track = lastAt(balls, time, ({ t }) => t[0]) || balls[0];
+    const track = balls.filter(({ t, end }) => t[0] <= time && time <= end).pop() || lastAt(balls, time, ({ t }) => t[0]) || balls[0];
     return track ? poseAt(track, Math.max(track.t[0], Math.min(track.end, time))).position : [0, 0, BALL_RADIUS];
   }
 
@@ -33,13 +35,14 @@ function createCameras(timeline) {
     };
   }
 
-  // behind returns the camera behind a player's car that looks at the ball. It
-  // averages a short time around the moment, so that it turns calmly.
+  // behind returns the camera behind a player's car that looks at the ball, and
+  // has both in the picture. It averages a short time around the moment, so that it turns calmly.
   function behind(player, time) {
     const track = lastAt(cars[player], time, ({ t }) => t[0]);
     if (!track || time > track.end + MAX_ABSENCE) return broadcast(time);
     const at = [0, 0, 0];
     const way = [0, 0, 0];
+    const ball = [0, 0, 0];
     let total = 0;
     const poseOf = (moment) => poseAt(track, Math.max(track.t[0], Math.min(track.end, moment)));
     for (const direction of [-1, 1]) {
@@ -51,24 +54,51 @@ function createCameras(timeline) {
         previous = position;
         const weight = 1 - step / 9;
         // With the ball on the car, the camera looks where the car is going.
-        const away = minus(ballAt(moment), position);
+        const ballNow = ballAt(moment);
+        const away = minus(ballNow, position);
         const ahead = 250 * Math.exp(-((Math.hypot(...away) / 150) ** 2));
         const { forward } = axes(rotation);
         const toBall = unit(away.map((value, i) => value + forward[i] * ahead));
         for (let i = 0; i < 3; i++) {
           at[i] += position[i] * weight;
           way[i] += toBall[i] * weight;
+          ball[i] += ballNow[i] * weight;
         }
         total += weight;
       }
     }
     const [x, y, z] = at.map((value) => value / total);
-    const [dx, dy] = unit([way[0], way[1], 0]);
+    // Straight above or below the car, the ball gives no direction.
+    const flat = Math.hypot(way[0], way[1]) > total * 0.01 ? way : heading(poseOf(time).rotation);
+    const [dx, dy] = unit([flat[0], flat[1], 0]);
     const rise = Math.max(-0.2, Math.min(0.75, unit(way)[2]));
     const level = Math.sqrt(1 - rise * rise);
+    const height = Math.max(45, z + 130 - rise * 190);
+    const [ballX, ballY, ballZ] = ball.map((value) => value / total);
+    const ahead = Math.max(0, (ballX - x) * dx + (ballY - y) * dy);
+    // sight returns the lowest and highest angle to the car and the ball.
+    const sight = (back) => {
+      const angles = [Math.atan2(z - height, back),
+        ...[-BALL_RADIUS, BALL_RADIUS].map((edge) => Math.atan2(ballZ + edge - height, back + ahead))];
+      return [Math.min(...angles), Math.max(...angles)];
+    };
+    const fits = ([low, high]) => high - low <= 2 * HALF_VIEW;
+    let back = 330 * level;
+    if (!fits(sight(back))) {
+      // From further away the angle between them is smaller.
+      let far = 6000;
+      for (let i = 0; i < 20; i++) {
+        const middle = (back + far) / 2;
+        if (fits(sight(middle))) far = middle;
+        else back = middle;
+      }
+    }
+    const [low, high] = sight(back);
+    const reach = back + 700 * level;
+    const look = Math.max(high - HALF_VIEW, Math.min(low + HALF_VIEW, Math.atan2(z + 40 + rise * 420 - height, reach)));
     return {
-      eye: [x - dx * 330 * level, y - dy * 330 * level, Math.max(45, z + 130 - rise * 190)],
-      target: [x + dx * 700 * level, y + dy * 700 * level, z + 40 + rise * 420],
+      eye: [x - dx * back, y - dy * back, height],
+      target: [x + dx * 700 * level, y + dy * 700 * level, height + Math.tan(look) * reach],
       fov: 66, carScale: 1, near: 15,
     };
   }
@@ -121,6 +151,14 @@ function createCameras(timeline) {
   }
 
   return { at, turn, zoom };
+}
+
+// heading returns the level direction of a car. If its nose points up or down,
+// its roof is behind it or in front of it.
+function heading(rotation) {
+  const { forward, up } = axes(rotation);
+  if (Math.hypot(forward[0], forward[1]) > 0.1) return forward;
+  return up.map((value) => -value * Math.sign(forward[2]));
 }
 
 // focusPath returns the path of the ball for a whole match, smoothed in both

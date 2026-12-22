@@ -153,7 +153,7 @@ function createAutoQuality() {
   let fast = 0; // How often it was fast since the last change.
   let raised = false; // Whether that change was to a better quality.
   let pace = 1000 / 60; // How often the screen shows a picture at most.
-  let slowed = null; // Where it became too slow, and how slow it was.
+  let slowed = []; // How slow each quality was that was too slow, since it was last fast.
   let gaps = [];
   let skipped = 0;
 
@@ -177,7 +177,7 @@ function createAutoQuality() {
     const typical = gaps.sort((a, b) => a - b)[28];
     gaps = [];
     if (typical <= pace * 1.25) {
-      slowed = null;
+      slowed = [];
       pace = Math.max(1000 / 60, Math.min(pace, typical));
       fast++;
       if (raised && fast >= PATIENCE) patience = PATIENCE;
@@ -189,16 +189,18 @@ function createAutoQuality() {
     if (level > 0) {
       // Each try that fails makes the next one wait longer.
       if (raised) patience *= 2;
-      slowed = slowed || { level, typical };
+      slowed[level] = typical;
       best = level - 1;
       return change(level - 1);
     }
-    if (!slowed || typical <= 0.85 * slowed.typical) return false;
+    let same = 0; // The best quality that is as fast as this one.
+    while (typical > 0.85 * slowed[same + 1]) same++;
+    if (same === 0) return false;
     // Drawing less did not help, so it is the screen that is slow, for example to
     // save power.
     pace = typical;
-    best = slowed.level;
-    slowed = null;
+    best = same;
+    slowed = [];
     return change(best);
   }
 
@@ -207,7 +209,7 @@ function createAutoQuality() {
     highest = names.length - 1;
     best = highest;
     patience = PATIENCE;
-    slowed = null;
+    slowed = [];
     change(Math.max(level, names.indexOf('high')));
     raised = false;
   }
@@ -219,7 +221,7 @@ function createAutoQuality() {
     if (next >= level) return;
     highest = next;
     best = next;
-    slowed = null;
+    slowed = [];
     change(next);
   }
 

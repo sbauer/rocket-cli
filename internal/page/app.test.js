@@ -43,11 +43,12 @@ function start(webgl, overlay) {
 test('without 3D the button is disabled and the match plays on', (t) => {
   t.mock.method(console, 'error', () => {});
   const webgl = (parameters) => new Proxy(parameters, { get: (target, name) => (name in target ? target[name] : () => ({})) });
-  const works = { MAX_VIEWPORT_DIMS: [4096, 4096], ACTIVE_UNIFORMS: 0, getParameter: (value) => value, getProgramParameter: (_, value) => value !== 0 && true };
+  const works = { MAX_VIEWPORT_DIMS: [4096, 4096], ACTIVE_UNIFORMS: 0, NO_ERROR: 0, getError: () => 0, getParameter: (value) => value, getProgramParameter: (_, value) => value !== 0 && true };
   for (const [name, scene, overlay] of [
     ['no WebGL 2', null, {}],
     ['shaders do not compile', webgl({ ...works, getShaderParameter: () => false }), {}],
     ['shaders do not link', webgl({ ...works, getProgramParameter: () => false }), {}],
+    ['no memory for the arena', webgl({ ...works, getError: () => 1285 }), {}],
     ['no canvas for the names', webgl(works), null],
   ]) {
     const { element, frame } = start(scene, overlay);

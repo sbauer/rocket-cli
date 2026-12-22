@@ -109,6 +109,48 @@ test('the camera of a player is behind the car and looks at the ball', () => {
   assert.deepEqual(left.at(0, 15000), left.at('broadcast', 15000));
 });
 
+test('the camera of a player has the car and the whole ball in the picture', () => {
+  const level = [0, 0, 0, 1];
+  const up = [0.5, 0.5, 0.5, -0.5];
+  for (const [car, rotation, ball] of [
+    [[0, 0, 17], level, [100, 0, 1200]],
+    [[0, 0, 17], level, [100, 0, 1900]],
+    [[0, 0, 17], level, [-300, 200, 700]],
+    [[0, 0, 17], level, [0, 0, 1200]],
+    [[0, 0, 400], up, [0, 0, 1200]],
+    [[0, 0, 1500], level, [100, 0, 93]],
+    [[0, 0, 1500], [0, 0.7071, 0, 0.7071], [0, 0, 93]], // Its nose points down.
+    [[0, 0, 17], level, [4000, 0, 93]],
+    [[0, 0, 17], level, [0, 0, 150]],
+  ]) {
+    const driving = track('car', 0, car, [0, 0, 0], 0, 1000);
+    driving.q = driving.t.flatMap(() => rotation);
+    const camera = createCameras(timelineOf([driving, track('ball', null, ball, [0, 0, 0], 0, 1000)])).at(0, 500);
+    const view = viewMatrix(camera, 16 / 9);
+    const name = `car ${car} ball ${ball}`;
+    const points = [car, ...[-93, 93].flatMap((edge) => [0, 1, 2].map((axis) => ball.map((value, i) => value + (i === axis ? edge : 0))))]
+      .map((point) => project(view, point, 1600, 900));
+    for (const point of points) {
+      assert.ok(point && point.x >= 0 && point.x <= 1600 && point.y >= 0 && point.y <= 900, `${name}: ${JSON.stringify(point)}`);
+    }
+    // The picture has a width and a height.
+    assert.ok(Math.hypot(points[1].x - points[4].x, points[1].y - points[4].y) + Math.hypot(points[2].x - points[5].x, points[2].y - points[5].y) > 20, name);
+    assert.ok(Math.hypot(...minus(camera.eye, car)) < 2000, `${name}: ${camera.eye}`);
+  }
+});
+
+test('cameras follow a ball that is still there', () => {
+  const cameras = createCameras(timelineOf([
+    track('ball', null, [0, 3000, 93], [0, 0, 0], 0, 10000),
+    track('ball', null, [0, -3000, 93], [0, 0, 0], 1000, 5000),
+    track('car', 0, [0, 0, 17], [0, 0, 0], 0, 10000),
+  ]));
+  for (const choice of ['broadcast', 0]) {
+    assert.ok(cameras.at(choice, 3000).target[1] < -100, choice);
+    assert.ok(cameras.at(choice, 8000).target[1] > 100, choice);
+  }
+});
+
 test('a camera does not move before a car jumps', () => {
   const jumping = track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000);
   for (let i = 0; i < jumping.t.length; i++) if (jumping.t[i] >= 500) jumping.p[i * 3] = 3000;
@@ -243,6 +285,7 @@ test('the automatic quality follows the speed of the computer', () => {
   assert.deepEqual(run(computer(30, 60, 120, 240), 1000 / 60), ['low', 2]);
   // At 30 pictures a second to save power, less quality would not help.
   assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 30), ['high', 3]);
+  assert.deepEqual(run(computer(12, 22, 42, 73), 1000 / 30), ['medium', 3]);
 
   // It gets better again after something else slowed the computer down.
   const auto = createAutoQuality();
@@ -346,6 +389,10 @@ test('without everything it needs there is no 3D view', (t) => {
   assert.equal(logged.calls[0].arguments[0].message, 'cannot compile');
   assert.equal(create({ getProgramParameter: () => false, getProgramInfoLog: () => 'cannot link' }), null);
   assert.equal(logged.calls[1].arguments[0].message, 'cannot link');
+  // Reading an error clears it.
+  let error = 0;
+  assert.equal(create({ bufferData: () => { error = 1285; }, getError: () => [error, error = 0][0] }), null);
+  assert.match(logged.calls[2].arguments[0].message, /1285/);
 });
 
 test('only the main button turns the camera', () => {
