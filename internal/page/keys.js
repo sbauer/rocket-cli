@@ -7,25 +7,32 @@ const KEYS = {
 
 // keyAction returns what a pressed key does, or null for nothing. A focused
 // button keeps the space bar, and a focused list all keys.
-function keyAction({ key, ctrlKey, metaKey, altKey, repeat, target }) {
+function keyAction({ key, ctrlKey, metaKey, altKey, target }) {
   if (ctrlKey || metaKey || altKey) return null;
   if (target.tagName === 'SELECT' || (target.tagName === 'BUTTON' && key === ' ')) return null;
   const name = key.length === 1 ? key.toLowerCase() : key;
-  const action = Object.hasOwn(KEYS, name) ? KEYS[name] : null;
-  return repeat && action === 'play' ? null : action;
+  return Object.hasOwn(KEYS, name) ? KEYS[name] : null;
+}
+
+// handleKey runs the action of a pressed key instead of what the browser does,
+// such as scrolling. Holding the space bar does not keep switching.
+function handleKey(event, actions) {
+  const action = keyAction(event);
+  if (action === null) return;
+  event.preventDefault();
+  if (!(event.repeat && action === 'play')) actions[action]();
 }
 
 // goalBefore and goalAfter return the goal whose lead-up starts before or after
-// a time, or undefined. While the match plays, goalBefore goes one goal further
-// back shortly after a start, so that pressing its key again works.
-function goalBefore(goals, time, playing) {
-  const current = goals.filter(({ from }) => from <= time).pop();
-  const limit = playing && current && time - current.from < 1500 ? current.from : time;
-  return goals.filter(({ from }) => from < limit).pop();
+// a time, or undefined. For 1.5 seconds after a viewer went somewhere, goalBefore
+// counts from there, so that pressing its key again works while the match plays.
+function goalBefore(goals, time, sought, sinceSought) {
+  const start = sinceSought < 1500 ? sought : time;
+  return goals.filter(({ from }) => from < start).pop();
 }
 
 function goalAfter(goals, time) {
   return goals.find(({ from }) => from > time);
 }
 
-if (typeof module !== 'undefined') module.exports = { goalAfter, goalBefore, keyAction };
+if (typeof module !== 'undefined') module.exports = { goalAfter, goalBefore, handleKey, keyAction };

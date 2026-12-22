@@ -15,20 +15,26 @@
   let playing = false;
   let changed = false; // The first resize shows the start.
   let lastFrame = null;
+  let sought = { time: 0, at: 0 }; // Where the viewer last went, and when.
   let pointing = false; // Whether a pointer was used last, and not the keyboard.
 
   const timeText = (milliseconds) => clockText(Math.floor(milliseconds / 1000));
 
   function setPlaying(next) {
-    if (next && time >= playback.duration) time = 0;
+    if (next && time >= playback.duration) seek(0);
     playing = next;
     button.classList.toggle('playing', playing);
     button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
   }
 
-  function seek(next) {
+  function move(next) {
     time = Math.max(0, Math.min(playback.duration, next));
     changed = true;
+  }
+
+  function seek(next) {
+    move(next);
+    sought = { time, at: performance.now() };
   }
 
   function show() {
@@ -47,7 +53,7 @@
     const elapsed = lastFrame === null ? 0 : Math.min(100, now - lastFrame);
     lastFrame = now;
     if (playing) {
-      seek(time + elapsed * Number(speed.value));
+      move(time + elapsed * Number(speed.value));
       if (time >= playback.duration) setPlaying(false);
     }
     if (changed) {
@@ -67,7 +73,7 @@
     forward: () => seek(time + STEP),
     start: () => seek(0),
     end: () => seek(playback.duration),
-    previousGoal: () => seekGoal(goalBefore(playback.goals, time, playing)),
+    previousGoal: () => seekGoal(goalBefore(playback.goals, time, sought.time, performance.now() - sought.at)),
     nextGoal: () => seekGoal(goalAfter(playback.goals, time)),
     skip: () => broadcast.skip(),
     slower: () => changeSpeed(-1),
@@ -75,10 +81,7 @@
   };
   document.addEventListener('keydown', (event) => {
     pointing = false;
-    const action = keyAction(event);
-    if (action === null) return;
-    event.preventDefault();
-    actions[action]();
+    handleKey(event, actions);
   });
 
   // After a click the keys work for the whole page again, instead of for the
