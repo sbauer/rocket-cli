@@ -32,7 +32,7 @@ func replaceFile(name string, input os.FileInfo, write func(io.Writer) error) (e
 		// Only the opened file tells what names such as /dev/stdout lead to.
 		if os.SameFile(opened, input) {
 			file.Close()
-			return errors.New("the page would overwrite the replay")
+			return fmt.Errorf("the page would overwrite the replay %q", input.Name())
 		}
 		if stdout, err := os.Stdout.Stat(); err == nil && os.SameFile(opened, stdout) {
 			file.Close()

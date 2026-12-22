@@ -29,7 +29,7 @@ func TestCast(t *testing.T) {
 		{"missing replay", []string{"./missing.replay"}, 1, "", "missing.replay"},
 		{"not a replay", []string{"match.txt"}, 1, "", "match.txt"},
 		{"missing directory", []string{"-o", "missing/match.html", "match.replay"}, 1, "", "write page"},
-		{"same file", []string{"-o", "match.replay", "match.replay"}, 1, "", "overwrite the replay"},
+		{"same file", []string{"-o", "match.replay", "match.replay"}, 1, "", `overwrite the replay "match.replay"`},
 		{
 			// Some systems reject this name for the same file because of its length.
 			"same file by a long name", []string{"-o", strings.Repeat("./", 2500) + "match.replay", "match.replay"}, 1, "", "match.replay",
