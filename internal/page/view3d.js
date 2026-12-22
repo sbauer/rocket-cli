@@ -193,10 +193,12 @@ function createAutoQuality() {
     return change(best);
   }
 
-  // retry forgets what was too slow, such as when the size changes.
+  // retry forgets what was too slow or needed too much memory, for another size.
   function retry() {
+    highest = names.length - 1;
     best = highest;
     patience = PATIENCE;
+    slowed = null;
   }
 
   // limit sets the best quality that there is memory for, if it is lower than the
@@ -206,6 +208,7 @@ function createAutoQuality() {
     if (next >= level) return;
     highest = next;
     best = next;
+    slowed = null;
     change(next);
   }
 

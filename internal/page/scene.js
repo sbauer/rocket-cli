@@ -156,11 +156,13 @@ function createScene(canvas, timeline) {
   let quality = null;
   let shadow = null;
   let target = null;
+  let hasShadow = false; // Whether there was memory for the shadows, if the quality has any.
   let complete = false;
 
   // resize sets the size of the picture in pixels, and its quality. It returns
   // whether the graphics card has the memory for that.
   function resize(width, height, next) {
+    while (gl.getError() !== gl.NO_ERROR); // Only errors from here on count.
     if (quality !== next) {
       quality = next;
       if (shadow) {
@@ -168,6 +170,7 @@ function createScene(canvas, timeline) {
         gl.deleteFramebuffer(shadow.frame);
       }
       shadow = quality.shadow ? shadowMap(gl, quality.shadow) : null;
+      hasShadow = !shadow || gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     } else if (canvas.width === width && canvas.height === height) {
       return complete;
     }
@@ -178,7 +181,6 @@ function createScene(canvas, timeline) {
       gl.deleteRenderbuffer(target.depth);
       gl.deleteFramebuffer(target.frame);
     }
-    while (gl.getError() !== gl.NO_ERROR); // Only errors from here on count.
     const samples = Math.min(limit, quality.samples);
     const buffer = (format, attachment) => {
       const created = gl.createRenderbuffer();
@@ -190,7 +192,7 @@ function createScene(canvas, timeline) {
     const frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     target = { frame, color: buffer(gl.RGBA8, gl.COLOR_ATTACHMENT0), depth: buffer(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT) };
-    complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR &&
+    complete = hasShadow && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR &&
       gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
     return complete;
   }

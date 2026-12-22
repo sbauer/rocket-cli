@@ -131,6 +131,17 @@ test('turning a camera that looks up does not raise it', () => {
   assert.ok(cameras.at('free', 500).eye[2] > target[2]);
   cameras.turn(0, -9);
   close([cameras.at('free', 500).eye[2]], [40], 0.01);
+
+  // Zooming out from the ground does not make the next turn jump.
+  cameras.zoom(0.01);
+  cameras.turn(0, -9);
+  cameras.zoom(2);
+  const distance = ({ eye, target }) => Math.hypot(...minus(eye, target));
+  const zoomed = cameras.at('free', 500);
+  assert.ok(Math.abs(distance(zoomed) - 600) < 0.01 && zoomed.eye[2] >= 40, `${zoomed.eye}`);
+  cameras.turn(0.02, 0);
+  const turned = cameras.at('free', 500);
+  assert.ok(Math.hypot(...minus(turned.eye, zoomed.eye)) < 15, `${zoomed.eye} to ${turned.eye}`);
 });
 
 test('the free camera starts where the last one was, and stays in reach', () => {
@@ -181,22 +192,39 @@ test('the automatic quality follows the speed of the computer', () => {
   const [, later] = run(computer(2, 4, 9, 20), 1000 / 60, steady, 10000);
   assert.ok(first <= 10 && later <= 4, `${first} and ${later} changes`);
 
-  // Another size gets a new try, but not a quality without enough memory.
+  // Another size gets a new try, and a quality without enough memory does not.
   steady.retry();
   assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 100), ['ultra', 1]);
   steady.limit('medium');
-  steady.retry();
   assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 5000), ['medium', 0]);
+  steady.retry();
+  assert.deepEqual(run(computer(1, 2, 4, 8), 1000 / 60, steady, 200), ['ultra', 2]);
+
+  // A slowdown from before a resize does not count after it.
+  for (const again of [true, false]) {
+    const resized = createAutoQuality();
+    const slow = computer(33, 33, 33, 33);
+    assert.deepEqual(run(slow, 33, resized, 50), ['medium', 1]);
+    resized.limit('low');
+    if (again) resized.retry();
+    for (let i = 0; i < 5000; i++) {
+      resized.add(33);
+      assert.ok(again ? resized.name in QUALITIES : resized.name === 'low', resized.name);
+    }
+  }
 });
 
 // fakeGL has a graphics card on which framebuffers up to a size work.
-function fakeGL(canvas, largest) {
+function fakeGL(canvas, largest, largestShadow) {
+  let shadow = null; // The size of the shadow map, while its framebuffer is bound.
   const values = {
     MAX_SAMPLES: 4, MAX_RENDERBUFFER_SIZE: 2048, MAX_VIEWPORT_DIMS: [4096, 4096], NO_ERROR: 0, FRAMEBUFFER_COMPLETE: 1, ACTIVE_UNIFORMS: 0,
     getError: () => 0,
     getParameter: (value) => value,
     getProgramParameter: (_, value) => (value === 0 ? 0 : true),
-    checkFramebufferStatus: () => (canvas.width * canvas.height <= largest ? 1 : 2),
+    texStorage2D: (target, levels, format, size) => { shadow = size; },
+    createRenderbuffer: () => { shadow = null; },
+    checkFramebufferStatus: () => ((shadow === null ? canvas.width * canvas.height <= largest : shadow <= largestShadow) ? 1 : 2),
   };
   return new Proxy(values, {
     get: (target, name) => {
@@ -212,9 +240,9 @@ test('too little memory for a quality leads to a lower one, or back to 2D', () =
   globalThis.Option = class {};
   globalThis.createCameras = createCameras;
   globalThis.createTags = () => ({ resize() {}, draw() {} });
-  const setup = (value, largest) => {
+  const setup = (value, largest, largestShadow = Infinity) => {
     const scene = { width: 0, height: 0 };
-    const gl = fakeGL(scene, largest);
+    const gl = fakeGL(scene, largest, largestShadow);
     scene.getContext = () => gl;
     const names = { clientWidth: 1600, clientHeight: 900, style: {}, addEventListener() {}, getContext: () => ({ setTransform() {} }) };
     const camera = { value: 'broadcast', append() {}, addEventListener() {} };
@@ -228,4 +256,6 @@ test('too little memory for a quality leads to a lower one, or back to 2D', () =
   assert.deepEqual(setup('high', 1.5e6), { failed: 0, value: 'low', text: 'Auto', width: 1600 });
   assert.deepEqual(setup('auto', 1.5e6).text, 'Auto (low)');
   assert.equal(setup('auto', 1e5).failed, 1);
+  assert.equal(setup('ultra', Infinity, 2048).value, 'high');
+  assert.equal(setup('high', Infinity, 0).value, 'low');
 });

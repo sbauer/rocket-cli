@@ -102,14 +102,22 @@ function createCameras(timeline) {
   // turn and zoom move the free camera around what it looks at.
   function turn(right, down) {
     if (!orbit) return;
-    // It can go down to the ground, also when it looks up from there.
-    const lowest = Math.asin(Math.max(-1, Math.min(1, (LOWEST_EYE - orbit.target[2]) / orbit.away)));
     orbit.turn += right;
-    orbit.rise = Math.max(-1.5, lowest, Math.min(1.5, orbit.rise + down));
+    orbit.rise += down;
+    stayAboveGround();
   }
 
   function zoom(factor) {
-    if (orbit) orbit.away = Math.max(300, Math.min(14000, orbit.away * factor));
+    if (!orbit) return;
+    orbit.away = Math.max(300, Math.min(14000, orbit.away * factor));
+    stayAboveGround();
+  }
+
+  // The camera can go down to the ground, also when it looks up from there. How
+  // far down that is depends on the distance.
+  function stayAboveGround() {
+    const lowest = Math.asin(Math.max(-1, Math.min(1, (LOWEST_EYE - orbit.target[2]) / orbit.away)));
+    orbit.rise = Math.max(-1.5, lowest, Math.min(1.5, orbit.rise));
   }
 
   return { at, turn, zoom };
