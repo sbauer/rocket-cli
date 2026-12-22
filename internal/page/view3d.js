@@ -10,9 +10,14 @@ const DRAG_START = 4;
 // to be drawn again and when it cannot be drawn anymore. It returns null if the
 // browser cannot draw in 3D.
 function createView3d({ scene: canvas, names, camera, quality }, timeline, redraw, fail) {
-  const scene = createScene(canvas, timeline);
-  if (!scene) return null;
   const context = names.getContext('2d');
+  let scene = null;
+  try {
+    scene = createScene(canvas, timeline);
+  } catch (error) {
+    console.error(error); // Some graphics cards have WebGL 2, but cannot compile the shaders.
+  }
+  if (!scene || !context) return null;
   const tags = createTags(context, timeline);
   const cameras = createCameras(timeline);
   let auto = createAutoQuality();

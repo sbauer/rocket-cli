@@ -324,6 +324,30 @@ test('too little memory for a quality leads to a lower one, or back to 2D', () =
   assert.equal(setup('high', Infinity, 0).value, 'low');
 });
 
+test('without everything it needs there is no 3D view', (t) => {
+  globalThis.Option = class {};
+  globalThis.createCameras = createCameras;
+  globalThis.createTags = () => ({ resize() {}, draw() {} });
+  const logged = t.mock.method(console, 'error', () => {}).mock;
+  const create = (broken, context = {}) => {
+    const scene = { width: 0, height: 0 };
+    const gl = broken && Object.assign(fakeGL(scene, Infinity, Infinity), broken);
+    scene.getContext = () => gl;
+    const names = { style: {}, addEventListener() {}, getContext: () => context };
+    const camera = { value: 'broadcast', append() {}, addEventListener() {} };
+    return createView3d({ scene, names, camera, quality: { value: 'high', options: [{}], addEventListener() {} } }, timelineOf([]), () => {}, () => {});
+  };
+  assert.notEqual(create({}), null);
+  assert.equal(create(null), null);
+  assert.equal(create({}, null), null);
+  assert.equal(logged.callCount(), 0);
+  // The reason is only known here, so it is logged.
+  assert.equal(create({ getShaderParameter: () => false, getShaderInfoLog: () => 'cannot compile' }), null);
+  assert.equal(logged.calls[0].arguments[0].message, 'cannot compile');
+  assert.equal(create({ getProgramParameter: () => false, getProgramInfoLog: () => 'cannot link' }), null);
+  assert.equal(logged.calls[1].arguments[0].message, 'cannot link');
+});
+
 test('only the main button turns the camera', () => {
   globalThis.window = { devicePixelRatio: 1 };
   globalThis.Option = class {};

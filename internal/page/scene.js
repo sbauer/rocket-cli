@@ -133,7 +133,8 @@ layout(location=0) in vec3 position; uniform mat4 sun, model; void main() { gl_P
 const SHADOW_FRAGMENT = `#version 300 es
 precision mediump float; void main() {}`;
 
-// createScene returns null if the browser cannot draw in 3D.
+// createScene returns null if the browser has no WebGL 2, and throws an error if
+// that cannot compile the shaders.
 function createScene(canvas, timeline) {
   // Smoothed edges can only be copied to a canvas with the same format, which has
   // transparency. Every pixel is opaque.
