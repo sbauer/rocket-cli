@@ -1,0 +1,145 @@
+'use strict';
+
+// Cameras decide where the 3D view looks from. Except for the free camera, which
+// the viewer moves, they depend only on the time.
+
+const FOCUS_STEP = 50; // Milliseconds between the points of the broadcast camera's path.
+const FOCUS_SPREAD = 9; // How much that path is smoothed, in steps.
+
+// createCameras returns cameras with an eye, a target, a vertical field of view
+// in degrees, and how many times their real size cars are drawn.
+function createCameras(timeline) {
+  const field = fieldOf(timeline.map) || STANDARD_FIELD;
+  const balls = timeline.tracks.filter((track) => track.kind === 'ball').sort((a, b) => a.t[0] - b.t[0]);
+  const cars = (timeline.players || []).map((_, player) =>
+    timeline.tracks.filter((track) => track.player === player).sort((a, b) => a.t[0] - b.t[0]));
+  const focus = focusPath(timeline, ballAt);
+  let last = null;
+  let orbit = null; // How the viewer has moved the free camera.
+
+  function ballAt(time) {
+    const track = lastAt(balls, time, ({ t }) => t[0]) || balls[0];
+    return track ? poseAt(track, Math.max(track.t[0], Math.min(track.end, time))).position : [0, 0, BALL_RADIUS];
+  }
+
+  function broadcast(time) {
+    const [x, y, z] = focus(time);
+    const along = Math.max(-1, Math.min(1, y / field.y)) * field.y;
+    return {
+      eye: [-field.x - 3300, along * 0.55, 3300],
+      target: [x * 0.2 - 50, along * 0.72, z * 0.3 + 60],
+      fov: 42, carScale: 1.4, near: 40, // Cars are hard to see from here.
+    };
+  }
+
+  // behind returns the camera behind a player's car that looks at the ball. It
+  // averages a short time around the moment, so that it turns calmly.
+  function behind(player, time) {
+    const track = lastAt(cars[player], time, ({ t }) => t[0]);
+    if (!track || time > track.end + MAX_ABSENCE) return broadcast(time);
+    const at = [0, 0, 0];
+    const way = [0, 0, 0];
+    let total = 0;
+    for (const direction of [-1, 1]) {
+      let previous = null;
+      for (let step = direction < 0 ? 0 : 1; step <= 8; step++) {
+        const moment = time + direction * step * 30;
+        const { position, rotation } = poseAt(track, Math.max(track.t[0], Math.min(track.end, moment)));
+        if (previous && isJump(position, previous, 30)) break;
+        previous = position;
+        const weight = 1 - step / 9;
+        // With the ball on the car, the camera looks where the car is going.
+        const away = minus(ballAt(moment), position);
+        const ahead = 250 * Math.exp(-((Math.hypot(...away) / 150) ** 2));
+        const { forward } = axes(rotation);
+        const toBall = unit(away.map((value, i) => value + forward[i] * ahead));
+        for (let i = 0; i < 3; i++) {
+          at[i] += position[i] * weight;
+          way[i] += toBall[i] * weight;
+        }
+        total += weight;
+      }
+    }
+    const [x, y, z] = at.map((value) => value / total);
+    const [dx, dy] = unit([way[0], way[1], 0]);
+    const rise = Math.max(-0.2, Math.min(0.75, unit(way)[2]));
+    const level = Math.sqrt(1 - rise * rise);
+    return {
+      eye: [x - dx * 330 * level, y - dy * 330 * level, Math.max(45, z + 130 - rise * 190)],
+      target: [x + dx * 700 * level, y + dy * 700 * level, z + 40 + rise * 420],
+      fov: 66, carScale: 1, near: 15,
+    };
+  }
+
+  function free() {
+    const { target, turn, rise, away } = orbit;
+    const flat = Math.cos(rise) * away;
+    return {
+      eye: [target[0] - Math.cos(turn) * flat, target[1] - Math.sin(turn) * flat, Math.max(40, target[2] + Math.sin(rise) * away)],
+      target, fov: orbit.fov, near: 15,
+      carScale: 1 + 0.4 * Math.max(0, Math.min(1, (away - 2000) / 6000)),
+    };
+  }
+
+  // at returns the camera at a time. The choice is broadcast, free, or the number
+  // of a player. The free camera starts where the one before it was.
+  function at(choice, time) {
+    if (choice !== 'free') orbit = null;
+    else if (!orbit) release(time);
+    last = choice === 'free' ? free() : choice === 'broadcast' ? broadcast(time) : behind(choice, time);
+    return last;
+  }
+
+  function release(time) {
+    const { eye, target, fov } = last || broadcast(time);
+    const [x, y, z] = minus(target, eye);
+    const away = Math.hypot(x, y, z);
+    orbit = { target, away, fov, turn: Math.atan2(y, x), rise: Math.asin(-z / away) };
+  }
+
+  // turn and zoom move the free camera around what it looks at.
+  function turn(right, down) {
+    if (!orbit) return;
+    orbit.turn += right;
+    orbit.rise = Math.max(0.02, Math.min(1.5, orbit.rise + down));
+  }
+
+  function zoom(factor) {
+    if (orbit) orbit.away = Math.max(300, Math.min(14000, orbit.away * factor));
+  }
+
+  return { at, turn, zoom };
+}
+
+// focusPath returns the path of the ball for a whole match, smoothed in both
+// directions so that the camera already moves to where the ball goes next. It
+// does not smooth across kickoffs and other jumps.
+function focusPath(timeline, ballAt) {
+  const count = Math.ceil(timeline.duration / FOCUS_STEP) + 1;
+  const cuts = new Set((timeline.cuts || []).map(({ t }) => Math.ceil(t / FOCUS_STEP)));
+  const points = Array.from({ length: count }, (_, i) => ballAt(i * FOCUS_STEP));
+  const part = [0]; // Points with the same number have no jump between them.
+  for (let i = 1; i < count; i++) {
+    part.push(part[i - 1] + (cuts.has(i) || isJump(points[i - 1], points[i], FOCUS_STEP) ? 1 : 0));
+  }
+  const reach = FOCUS_SPREAD * 3;
+  const smooth = points.map((_, i) => {
+    const sum = [0, 0, 0];
+    let total = 0;
+    for (let k = Math.max(0, i - reach); k <= Math.min(count - 1, i + reach); k++) {
+      if (part[k] !== part[i]) continue;
+      const weight = Math.exp(-0.5 * ((k - i) / FOCUS_SPREAD) ** 2);
+      for (let axis = 0; axis < 3; axis++) sum[axis] += points[k][axis] * weight;
+      total += weight;
+    }
+    return sum.map((value) => value / total);
+  });
+  return (time) => {
+    const place = Math.max(0, Math.min(count - 1, time / FOCUS_STEP));
+    const i = Math.floor(place);
+    if (i + 1 >= count || part[i + 1] !== part[i]) return smooth[i];
+    return smooth[i].map((value, axis) => value + (smooth[i + 1][axis] - value) * (place - i));
+  };
+}
+
+if (typeof module !== 'undefined') module.exports = { createCameras };

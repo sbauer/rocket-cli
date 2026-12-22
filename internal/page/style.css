@@ -188,6 +188,63 @@ body {
   margin: auto;
 }
 
+.view3d,
+.view3d canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage:has(.view3d:not([hidden])) #field {
+  visibility: hidden;
+}
+
+#names {
+  cursor: grab;
+}
+
+#names:active {
+  cursor: grabbing;
+}
+
+.view-options {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.view-options select {
+  max-width: 11rem;
+  height: 2rem;
+  padding: 0 0.375rem;
+  border: 0;
+  background: #14212b;
+  color: #fff;
+  font: inherit;
+}
+
+#view {
+  height: 2rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: var(--rail);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+#view[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--panel);
+}
+
+#view:disabled {
+  opacity: 0.5;
+}
+
 .countdown {
   position: absolute;
   top: 14%;
@@ -210,6 +267,11 @@ body {
   gap: 0.25rem;
   justify-items: end;
   pointer-events: none;
+}
+
+/* In 3D, the choices of camera and quality are above them. */
+.stage:has(.view3d:not([hidden])) .demos {
+  top: 3rem;
 }
 
 .demos p {

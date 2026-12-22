@@ -10,7 +10,7 @@ import (
 	"github.com/sbauer/go-rocket/timeline"
 )
 
-//go:embed page.html style.css playback.js field.js renderer.js broadcast.js keys.js app.js
+//go:embed page.html style.css playback.js field.js tags.js renderer.js scene.js cameras.js view3d.js broadcast.js keys.js app.js
 var files embed.FS
 
 var page = template.Must(template.ParseFS(files, "page.html"))
@@ -27,7 +27,9 @@ func Write(w io.Writer, title string, match *timeline.Timeline) error {
 		return err
 	}
 	var scripts []template.JS
-	for _, name := range []string{"playback.js", "field.js", "renderer.js", "broadcast.js", "keys.js", "app.js"} {
+	for _, name := range []string{
+		"playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "cameras.js", "view3d.js", "broadcast.js", "keys.js", "app.js",
+	} {
 		script, err := files.ReadFile(name)
 		if err != nil {
 			return err

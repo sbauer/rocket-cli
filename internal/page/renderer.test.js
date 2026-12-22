@@ -4,8 +4,9 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 // In the page, the scripts share their top-level names.
-Object.assign(globalThis, require('./playback.js'), require('./field.js'));
-const { createRenderer } = require('./renderer.js');
+Object.assign(globalThis, require('./playback.js'), require('./field.js'), require('./tags.js'));
+const { createRenderer, teamName } = require('./renderer.js');
+globalThis.teamName = teamName;
 
 // fakeCanvas stands in for a canvas element. Letters are 10 px wide, and rects
 // holds the name tags drawn since it was last emptied.

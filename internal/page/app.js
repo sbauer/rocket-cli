@@ -10,7 +10,10 @@
   const button = element('play');
   const scrubber = element('scrubber');
   const speed = element('speed');
+  const view = element('view');
 
+  let view3d = null; // Created when a viewer first wants to see it.
+  let in3d = false;
   let time = 0;
   let playing = false;
   let changed = false; // The first resize shows the start.
@@ -39,7 +42,8 @@
 
   function show() {
     const state = playback.stateAt(time);
-    renderer.render(state);
+    if (in3d) view3d.render(state);
+    else renderer.render(state);
     broadcast.render(state);
     const text = timeText(time);
     if (element('time').textContent !== text) element('time').textContent = text;
@@ -50,9 +54,11 @@
 
   function frame(now) {
     // A hidden tab gets no frames, and playback should not skip that time.
-    const elapsed = lastFrame === null ? 0 : Math.min(100, now - lastFrame);
+    const gap = lastFrame === null ? 0 : now - lastFrame;
+    const elapsed = Math.min(100, gap);
     lastFrame = now;
     if (playing) {
+      if (in3d && gap < 500) view3d.played(gap);
       move(time + elapsed * Number(speed.value));
       if (time >= playback.duration) setPlaying(false);
     }
@@ -61,6 +67,35 @@
       show();
     }
     requestAnimationFrame(frame);
+  }
+
+  function setView(next) {
+    in3d = next;
+    element('view3d').hidden = !in3d;
+    view.setAttribute('aria-pressed', in3d);
+    if (in3d) view3d.resize();
+    changed = true;
+  }
+
+  function no3d() {
+    view3d = null;
+    view.disabled = true;
+    view.title = 'This browser cannot draw in 3D';
+    setView(false);
+  }
+
+  function switchView() {
+    if (view.disabled) return;
+    if (!view3d) {
+      const parts = { scene: element('scene'), names: element('names'), camera: element('camera'), quality: element('quality') };
+      parts.scene.addEventListener('webglcontextlost', no3d);
+      view3d = createView3d(parts, timeline, () => { changed = true; });
+      if (!view3d) {
+        no3d();
+        return;
+      }
+    }
+    setView(!in3d);
   }
 
   const seekGoal = (goal) => goal && seek(goal.from);
@@ -78,6 +113,8 @@
     skip: () => broadcast.skip(),
     slower: () => changeSpeed(-1),
     faster: () => changeSpeed(1),
+    view: switchView,
+    camera: () => in3d && view3d.nextCamera(),
   };
   document.addEventListener('keydown', (event) => {
     pointing = false;
@@ -95,6 +132,7 @@
   }
 
   button.addEventListener('click', actions.play);
+  view.addEventListener('click', switchView);
   scrubber.max = playback.duration;
   scrubber.addEventListener('input', () => seek(Number(scrubber.value)));
   element('duration').textContent = timeText(playback.duration);
@@ -103,6 +141,7 @@
   document.documentElement.style.setProperty('--aspect', renderer.aspect);
   new ResizeObserver(() => {
     renderer.resize();
+    if (in3d) view3d.resize();
     show();
   }).observe(element('field'));
   setPlaying(!matchMedia('(prefers-reduced-motion: reduce)').matches);

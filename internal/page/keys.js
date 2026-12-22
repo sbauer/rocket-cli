@@ -2,7 +2,7 @@
 
 const KEYS = {
   ' ': 'play', ArrowLeft: 'back', ArrowRight: 'forward', Home: 'start', End: 'end',
-  p: 'previousGoal', n: 'nextGoal', s: 'skip', '<': 'slower', '>': 'faster',
+  p: 'previousGoal', n: 'nextGoal', s: 'skip', v: 'view', c: 'camera', '<': 'slower', '>': 'faster',
 };
 
 // keyAction returns what a pressed key does, or null for nothing. A focused

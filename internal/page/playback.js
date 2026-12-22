@@ -269,4 +269,4 @@ function slerp(from, to, s) {
   return mixed.map((value) => value / size);
 }
 
-if (typeof module !== 'undefined') module.exports = { createPlayback, isJump, lastAt, poseAt };
+if (typeof module !== 'undefined') module.exports = { MAX_ABSENCE, createPlayback, isJump, lastAt, poseAt };

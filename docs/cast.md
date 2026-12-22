@@ -1,7 +1,7 @@
 # Match pages
 
 `rocket cast match.replay` writes `match.html` in the current directory: a web
-page that plays the match from above. Everything is in that one file, so it can
+page that plays the match from above or in 3D. Everything is in that one file, so it can
 be opened from disk, sent to someone, or hosted anywhere. A content security
 policy blocks all network requests from the page.
 
@@ -14,7 +14,7 @@ replace the replay itself.
 
 - Blue defends the left goal and orange the right one. In Hoops, circles show the
   rims.
-- Cars are drawn about 2.4 times their real size and the ball 1.3 times, because
+- From above, cars are drawn about 2.4 times their real size and the ball 1.3 times, because
   they would be hard to see otherwise. Their positions are not changed.
 - Higher objects are larger, and their shadows are further away.
 - The clock is the game clock, which counts up in overtime.
@@ -29,6 +29,26 @@ replace the replay itself.
 - Flags above the scrubber mark the goals. Selecting one shows the last 6 seconds
   before that goal.
 
+## 3D
+
+The 3D button shows the same moment in 3D, with the same score, players and
+controls. It needs a browser with WebGL 2.
+
+![The 3D view: a car in front of the goal, seen from behind](cast-3d.png)
+
+- **Broadcast** follows the ball from the side of the field. It draws cars 1.4
+  times their real size. Everything else in 3D has its real size.
+- **A player's name** follows that player's car and looks at the ball. After a
+  demolition it waits for the next car.
+- **Free** starts from the current camera. Drag to turn it, and scroll or pinch to
+  zoom. Dragging in another camera also starts it.
+- **Quality** changes the resolution, shadows, smooth edges and spectators. Auto
+  uses the best one that this computer draws smoothly.
+
+The stadium, cars and ball are simple shapes, not the ones from the game. The
+size of the field and goals is right, but the replay's arena and car bodies are
+not shown.
+
 ## Keyboard
 
 | Key | Action |
@@ -39,6 +59,8 @@ replace the replay itself.
 | P, N | Go to the previous or next goal |
 | S | Skip a celebration |
 | < > | Play slower or faster |
+| V | Switch between 2D and 3D |
+| C | Next camera, in 3D |
 
 ## How movement is filled in
 
