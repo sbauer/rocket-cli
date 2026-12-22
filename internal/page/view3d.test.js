@@ -12,6 +12,8 @@ const { createAutoQuality, createView3d } = require('./view3d.js');
 const close = (got, want, within = 1e-6) => got.forEach((value, i) =>
   assert.ok(Math.abs(value - want[i]) <= within, `got ${got}, want ${want}`));
 
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
 // track moves at a constant speed, with a sample every 50 ms.
 function track(kind, player, from, velocity, start, end) {
   const result = { kind, player, team: 0, end, t: [], p: [], q: [], v: [] };
@@ -122,20 +124,59 @@ test('the camera of a player has the car and the whole ball in the picture', () 
     [[0, 0, 1500], [0, 0.7071, 0, 0.7071], [0, 0, 93]], // Its nose points down.
     [[0, 0, 17], level, [4000, 0, 93]],
     [[0, 0, 17], level, [0, 0, 150]],
+    [[0, 0, 17], level, [0, 0, 250]],
+    [[0, 0, 17], level, [-75, 0, 150]],
+    [[0, 0, 17], level, [-200, 0, 120]],
+    [[0, 0, 17], level, [60, 100, 200]],
   ]) {
     const driving = track('car', 0, car, [0, 0, 0], 0, 1000);
     driving.q = driving.t.flatMap(() => rotation);
     const camera = createCameras(timelineOf([driving, track('ball', null, ball, [0, 0, 0], 0, 1000)])).at(0, 500);
     const view = viewMatrix(camera, 16 / 9);
     const name = `car ${car} ball ${ball}`;
-    const points = [car, ...[-93, 93].flatMap((edge) => [0, 1, 2].map((axis) => ball.map((value, i) => value + (i === axis ? edge : 0))))]
-      .map((point) => project(view, point, 1600, 900));
-    for (const point of points) {
+    // Points all around the ball, 15 degrees apart.
+    const points = [car];
+    for (let turn = 0; turn < 24; turn++) {
+      for (let rise = -6; rise <= 6; rise++) {
+        const [u, v] = [(turn * Math.PI) / 12, (rise * Math.PI) / 12];
+        const way = [Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v)];
+        points.push(ball.map((value, i) => value + 92.75 * way[i]));
+      }
+    }
+    const seen = points.map((point) => project(view, point, 1600, 900));
+    for (const point of seen) {
       assert.ok(point && point.x >= 0 && point.x <= 1600 && point.y >= 0 && point.y <= 900, `${name}: ${JSON.stringify(point)}`);
     }
     // The picture has a width and a height.
-    assert.ok(Math.hypot(points[1].x - points[4].x, points[1].y - points[4].y) + Math.hypot(points[2].x - points[5].x, points[2].y - points[5].y) > 20, name);
+    for (const axis of ['x', 'y']) {
+      const places = seen.slice(1).map((point) => point[axis]);
+      assert.ok(Math.max(...places) - Math.min(...places) > 20, name);
+    }
     assert.ok(Math.hypot(...minus(camera.eye, car)) < 2000, `${name}: ${camera.eye}`);
+  }
+});
+
+test('the camera of a player does not flip when the ball is above the car', () => {
+  for (const [name, from, velocity, most] of [
+    ['rises behind the car', [-10, 0, 520], [0, 0, 1000], 1],
+    ['rises above the car', [0, 0, 520], [0, 0, 1000], 1],
+    ['passes over the car', [-1000, 0, 1000], [2000, 0, 0], 20],
+    ['passes over it a bit to the left', [-1000, 1, 1000], [2000, 0, 0], 20],
+    ['passes over it a bit to the right', [-1000, -1, 1000], [2000, 0, 0], 20],
+  ]) {
+    const cameras = createCameras(timelineOf([track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000), track('ball', null, from, velocity, 0, 1000)]));
+    let last = null;
+    for (let time = 0; time <= 1000; time += 1000 / 60) {
+      const { eye, target } = cameras.at(0, time);
+      const way = unit([target[0] - eye[0], target[1] - eye[1], 0]);
+      if (last) {
+        const degrees = (Math.acos(Math.min(1, dot3(way, last))) * 180) / Math.PI;
+        assert.ok(degrees <= most, `${name}: ${degrees} degrees at ${time}`);
+      }
+      last = way;
+    }
+    // Afterwards it looks at the ball again.
+    if (velocity[0]) close(last, [1, 0, 0], 0.01);
   }
 });
 
