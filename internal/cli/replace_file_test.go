@@ -51,7 +51,11 @@ func TestFollowLinks(t *testing.T) {
 		}
 	}
 
-	if err := replaceFile(filepath.Join(root, "latest.html"), root, func(w io.Writer) error {
+	input, err := os.Stat("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceFile(filepath.Join(root, "latest.html"), input, func(w io.Writer) error {
 		_, err := io.WriteString(w, "page")
 		return err
 	}); err != nil {
@@ -66,6 +70,10 @@ func TestFollowLinks(t *testing.T) {
 
 func TestReplaceFile(t *testing.T) {
 	full := errors.New("disk full")
+	input, err := os.Stat("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		name     string
 		previous string
@@ -110,7 +118,7 @@ func TestReplaceFile(t *testing.T) {
 				}
 			}
 
-			err := replaceFile(output, "replace_file.go", func(w io.Writer) error {
+			err := replaceFile(output, input, func(w io.Writer) error {
 				if _, err := io.WriteString(w, "new "); err != nil || tt.err != nil {
 					return errors.Join(err, tt.err)
 				}

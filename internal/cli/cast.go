@@ -56,7 +56,7 @@ func cast(args []string, stdout, stderr io.Writer) error {
 
 // writeCast leaves an existing page alone unless the whole new page can be written.
 func writeCast(path, output, title string, crc parsers.CRCValidationMode) error {
-	replay, err := parseReplay(path, crc, true)
+	replay, input, err := parseReplayFile(path, crc, true)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func writeCast(path, output, title string, crc parsers.CRCValidationMode) error 
 	if err != nil {
 		return fmt.Errorf("timeline of %q: %w", path, err)
 	}
-	if err := replaceFile(output, path, func(w io.Writer) error { return page.Write(w, title, match) }); err != nil {
+	if err := replaceFile(output, input, func(w io.Writer) error { return page.Write(w, title, match) }); err != nil {
 		return fmt.Errorf("write page: %w", err)
 	}
 	return nil

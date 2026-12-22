@@ -110,29 +110,38 @@ func TestCLIIntegration(t *testing.T) {
 	})
 
 	t.Run("cast onto the replay", func(t *testing.T) {
-		for _, output := range []string{"/dev/stdout", "/dev/fd/3"} {
-			if _, err := os.Stat(filepath.Dir(output)); err != nil {
-				t.Skip(err)
-			}
-			replay := filepath.Join(t.TempDir(), "match.replay")
+		if _, err := os.Stat("/dev/fd"); err != nil {
+			t.Skip(err)
+		}
+		// Descriptor 3 and stdout append to the replay, as with >>, and stdin reads it.
+		for _, tt := range []struct{ output, input string }{
+			{"/dev/stdout", "match.replay"}, {"/dev/fd/3", "match.replay"},
+			{"match.replay", "/dev/stdin"}, {"/dev/stdout", "/dev/stdin"},
+		} {
+			dir := t.TempDir()
+			replay := filepath.Join(dir, "match.replay")
 			if err := os.WriteFile(replay, original, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			// As with >>, which does not empty the file first.
-			file, err := os.OpenFile(replay, os.O_WRONLY|os.O_APPEND, 0)
+			reader, err := os.Open(replay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer, err := os.OpenFile(replay, os.O_WRONLY|os.O_APPEND, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var stderr bytes.Buffer
-			cmd := exec.Command(binary, "cast", "-o", output, replay)
-			cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = file, &stderr, []*os.File{file}
+			cmd := exec.Command(binary, "cast", "-o", tt.output, tt.input)
+			cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = dir, reader, writer, &stderr, []*os.File{writer}
 			err = cmd.Run()
-			file.Close()
+			reader.Close()
+			writer.Close()
 			if err == nil || !strings.Contains(stderr.String(), "overwrite the replay") {
-				t.Errorf("cast to %s: %v: %s", output, err, &stderr)
+				t.Errorf("cast %s to %s: %v: %s", tt.input, tt.output, err, &stderr)
 			}
 			if after, err := os.ReadFile(replay); err != nil || !bytes.Equal(after, original) {
-				t.Errorf("cast to %s changed the replay (%v)", output, err)
+				t.Errorf("cast %s to %s changed the replay (%v)", tt.input, tt.output, err)
 			}
 		}
 	})
