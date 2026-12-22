@@ -85,8 +85,9 @@ the library's internal replay representation. Absent optional scalars are
 decimal strings so clients do not lose unsigned 64-bit precision. Replay dates
 retain their original strings without an assumed timezone.
 
-`cast` writes one HTML file that plays the match from above, with the cars, ball,
-player names and score. It opens straight from disk and needs no network access.
+`cast` writes one HTML file that plays the match from above like a sports
+broadcast, with the cars, ball, clock, score, goals, demolitions, boost and player
+stats. It opens straight from disk and needs no network access.
 See [match pages](docs/cast.md).
 
 See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and

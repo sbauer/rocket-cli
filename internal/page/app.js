@@ -5,6 +5,7 @@
   const timeline = JSON.parse(element('timeline').textContent);
   const playback = createPlayback(timeline);
   const renderer = createRenderer(element('field'), timeline);
+  const broadcast = createBroadcast(timeline, playback, seek);
   const button = element('play');
   const scrubber = element('scrubber');
   const speed = element('speed');
@@ -14,14 +15,7 @@
   let changed = false; // The first resize shows the start.
   let lastFrame = null;
 
-  function clockText(milliseconds) {
-    const seconds = Math.floor(milliseconds / 1000);
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  }
-
-  function setText(target, text) {
-    if (target.textContent !== text) target.textContent = text;
-  }
+  const timeText = (milliseconds) => clockText(Math.floor(milliseconds / 1000));
 
   function setPlaying(next) {
     if (next && time >= playback.duration) time = 0;
@@ -30,14 +24,19 @@
     button.setAttribute('aria-label', playing ? 'Pause' : 'Play');
   }
 
+  function seek(next) {
+    time = next;
+    changed = true;
+  }
+
   function show() {
     const state = playback.stateAt(time);
     renderer.render(state);
-    setText(element('blue'), String(state.score.blue));
-    setText(element('orange'), String(state.score.orange));
-    setText(element('time'), clockText(time));
+    broadcast.render(state);
+    const text = timeText(time);
+    if (element('time').textContent !== text) element('time').textContent = text;
     scrubber.value = time;
-    scrubber.setAttribute('aria-valuetext', `${clockText(time)} of ${clockText(playback.duration)}`);
+    scrubber.setAttribute('aria-valuetext', `${text} of ${timeText(playback.duration)}`);
     scrubber.style.setProperty('--played', `${playback.duration ? (100 * time) / playback.duration : 0}%`);
   }
 
@@ -46,8 +45,7 @@
     const elapsed = lastFrame === null ? 0 : Math.min(100, now - lastFrame);
     lastFrame = now;
     if (playing) {
-      time = Math.min(playback.duration, time + elapsed * Number(speed.value));
-      changed = true;
+      seek(Math.min(playback.duration, time + elapsed * Number(speed.value)));
       if (time >= playback.duration) setPlaying(false);
     }
     if (changed) {
@@ -59,11 +57,8 @@
 
   button.addEventListener('click', () => setPlaying(!playing));
   scrubber.max = playback.duration;
-  scrubber.addEventListener('input', () => {
-    time = Number(scrubber.value);
-    changed = true;
-  });
-  setText(element('duration'), clockText(playback.duration));
+  scrubber.addEventListener('input', () => seek(Number(scrubber.value)));
+  element('duration').textContent = timeText(playback.duration);
   element('notice').hidden = hasStandardField(timeline.map);
 
   document.documentElement.style.setProperty('--aspect', renderer.aspect);

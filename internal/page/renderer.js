@@ -16,6 +16,8 @@ const CAR = [59, 42, 18];
 const BALL_RADIUS = 92;
 const CEILING = 2044;
 
+const BLAST_TIME = 700;
+
 const TRAIL_STEP = 25;
 const TRAIL_STEPS = 24;
 
@@ -261,6 +263,7 @@ function createRenderer(canvas, timeline) {
       context.stroke();
       if (car.cabin) fillShape(car.cabin, COLORS.cabin);
     }
+    for (const demo of state.demos) drawBlast(demo, state.time);
     drawTags(cars, moved);
     for (const ball of state.balls) {
       drawCircle(ball.position, ballRadius(ball.position[2]), '#ffffff', 0);
@@ -268,6 +271,19 @@ function createRenderer(canvas, timeline) {
       context.strokeStyle = COLORS.cabin;
       context.stroke();
     }
+  }
+
+  // A ring grows where a car was demolished.
+  function drawBlast({ t, position }, time) {
+    const progress = (time - t) / BLAST_TIME;
+    if (progress >= 1 || !position) return;
+    context.globalAlpha = 1 - progress;
+    context.beginPath();
+    context.arc(screenX(position[1]), screenY(position[0]), Math.max(500 * scale, 40) * Math.sqrt(progress), 0, 2 * Math.PI);
+    context.lineWidth = 6 * (1 - progress) + 1;
+    context.strokeStyle = '#ffffff';
+    context.stroke();
+    context.globalAlpha = 1;
   }
 
   function drawCircle(position, radius, color, shift) {
@@ -339,4 +355,4 @@ function hull(points) {
   return [...half(sorted), ...half(sorted.reverse())];
 }
 
-if (typeof module !== 'undefined') module.exports = { axes, createRenderer, hull };
+if (typeof module !== 'undefined') module.exports = { axes, createRenderer, hull, teamName };
