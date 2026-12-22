@@ -23,6 +23,20 @@
 </section>
 <div class="stage">
   <canvas id="field" role="img" aria-label="The match seen from above. Blue defends the left goal."></canvas>
+  <div id="view3d" class="view3d" hidden>
+    <canvas id="scene" role="img" aria-label="The match in 3D"></canvas>
+    <canvas id="names" aria-hidden="true"></canvas>
+    <div class="view-options">
+      <select id="camera" aria-label="Camera" title="Camera (C)"><option value="broadcast">Broadcast</option></select>
+      <select id="quality" aria-label="Drawing quality" title="Drawing quality. Auto follows the speed of this computer.">
+        <option value="auto">Auto</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="ultra">Ultra</option>
+      </select>
+    </div>
+  </div>
   <p id="countdown" class="countdown" hidden></p>
   <div id="demos" class="demos"></div>
   <div id="goal" class="goal" hidden>
@@ -47,6 +61,7 @@
     <div id="markers" class="markers"></div>
   </div>
   <span id="duration"></span>
+  <button id="view" type="button" aria-pressed="false" title="Show the match in 3D (V)">3D</button>
   <select id="speed" aria-label="Playback speed" title="Playback speed (&lt; &gt;)">
     <option value="0.25">0.25×</option>
     <option value="0.5">0.5×</option>

@@ -6,10 +6,8 @@
 const COLORS = {
   apron: '#2c5d40', turf: '#3d7a4f', stripe: '#458658', line: 'rgba(255, 255, 255, 0.75)',
   blue: '#2a6fe8', orange: '#f5761a', none: '#8b979e',
-  blueTag: '#1a4fb0', orangeTag: '#b34700', noneTag: '#4c585f',
   outline: '#ffffff', cabin: '#14212b', shadow: '#0c2417',
 };
-const FONT = '"Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif';
 
 // Half the length, width and height of a car, and the radius of the ball.
 const CAR = [59, 42, 18];
@@ -29,12 +27,10 @@ function createRenderer(canvas, timeline) {
   const context = canvas.getContext('2d');
   const view = viewSize(timeline);
   const pitch = document.createElement('canvas');
-  const tagShifts = new Map(); // How far each player's tag has moved up from its car.
-  const tagTexts = new Map();
+  const tags = createTags(context, timeline);
   let width = 0;
   let height = 0;
   let scale = 1;
-  let lastTime = null;
 
   function resize() {
     const ratio = window.devicePixelRatio || 1;
@@ -46,8 +42,7 @@ function createRenderer(canvas, timeline) {
       target.height = Math.round(height * ratio);
       target.getContext('2d').setTransform(ratio, 0, 0, ratio, 0, 0);
     }
-    tagTexts.clear();
-    lastTime = null;
+    tags.resize(width);
     drawPitch(pitch.getContext('2d'));
   }
 
@@ -192,69 +187,7 @@ function createRenderer(canvas, timeline) {
     context.globalAlpha = 1;
   }
 
-  const tagSize = () => (width < 600 ? 11 : 14);
-
-  // tagText returns a player's name, cut short if it is very long.
-  function tagText(player) {
-    if (!tagTexts.has(player)) {
-      let letters = Array.from(timeline.players[player].name);
-      let text = letters.join('');
-      while (letters.length > 1 && context.measureText(text).width > tagSize() * 10) {
-        letters = letters.slice(0, -1);
-        text = `${letters.join('').trimEnd()}…`;
-      }
-      tagTexts.set(player, { text, width: context.measureText(text).width });
-    }
-    return tagTexts.get(player);
-  }
-
-  function drawTags(cars, moved) {
-    const size = tagSize();
-    context.font = `600 ${size}px ${FONT}`;
-    context.textAlign = 'center';
-    context.textBaseline = 'middle';
-    const tagHeight = size + 6;
-    const top = tagHeight / 2 + 2;
-    const tags = cars.filter((car) => car.player !== null).map((car) => {
-      const text = tagText(car.player);
-      const tagWidth = text.width + 12;
-      const x = Math.max(tagWidth / 2 + 2, Math.min(width - tagWidth / 2 - 2, screenX(car.position[1])));
-      const y = screenY(car.position[0]);
-      const away = CAR[0] * carScale(car.position[2]) + tagHeight / 2 + 2;
-      return { car, text, x, y: Math.max(top, y - away), below: Math.max(top, y + away), width: tagWidth };
-    });
-
-    tags.sort((a, b) => b.y - a.y || a.car.player - b.car.player);
-    placeTags(tags, tagHeight + 2, top);
-    for (const tag of tags) {
-      const wanted = tag.y - tag.target;
-      const shift = tagShifts.get(tag.car.player);
-      // Moving gradually is calmer when tags make way for each other.
-      const next = moved === null || shift === undefined ? wanted : shift + (wanted - shift) * (1 - Math.exp(-moved / 90));
-      tag.current = Math.max(top, tag.y - next);
-    }
-    separateTags(tags, tagHeight);
-    const shown = new Set();
-    for (const { car, text, ...tag } of tags) {
-      const y = tag.current;
-      tagShifts.set(car.player, tag.y - y);
-      shown.add(car.player);
-      context.fillStyle = COLORS[`${teamName(car.team)}Tag`];
-      context.beginPath();
-      context.rect(tag.x - tag.width / 2, y - tagHeight / 2, tag.width, tagHeight);
-      context.fill();
-      context.fillStyle = '#ffffff';
-      context.fillText(text.text, tag.x, y + 0.5);
-    }
-    for (const player of tagShifts.keys()) {
-      if (!shown.has(player)) tagShifts.delete(player);
-    }
-  }
-
   function render(state) {
-    const elapsed = state.time - lastTime;
-    const moved = lastTime !== null && elapsed >= 0 && elapsed < 500 ? elapsed : null; // Null after a jump.
-    lastTime = state.time;
     if (!canvas.width || !canvas.height) return; // A tiny window has no room for the field.
 
     context.drawImage(pitch, 0, 0, width, height);
@@ -282,7 +215,11 @@ function createRenderer(canvas, timeline) {
       if (car.cabin) fillShape(car.cabin, COLORS.cabin);
     }
     for (const demo of state.demos) drawBlast(demo, state.time);
-    drawTags(cars, moved);
+    tags.draw(state.time, cars.map((car) => {
+      const y = screenY(car.position[0]);
+      const size = CAR[0] * carScale(car.position[2]);
+      return { car, x: screenX(car.position[1]), top: y - size, bottom: y + size };
+    }));
     for (const ball of state.balls) {
       drawCircle(ball.position, ballRadius(ball.position[2]), '#ffffff', 0);
       context.lineWidth = 2;
@@ -315,37 +252,6 @@ function createRenderer(canvas, timeline) {
   return { render, resize, aspect: view.y / view.x };
 }
 
-// placeTags sets the target height of each tag so that none overlap. Earlier
-// tags keep their place, and later ones move up, or below their car if there is
-// no room above.
-function placeTags(tags, spacing, top) {
-  tags.forEach((tag, i) => {
-    const others = tags.slice(0, i)
-      .filter((other) => Math.abs(other.x - tag.x) < (other.width + tag.width) / 2 + 2)
-      .sort((a, b) => b.target - a.target);
-    tag.target = tag.y;
-    for (const other of others) {
-      if (Math.abs(tag.target - other.target) < spacing) tag.target = other.target - spacing;
-    }
-    if (tag.target >= top) return;
-    tag.target = tag.below;
-    for (const other of others.reverse()) {
-      if (Math.abs(tag.target - other.target) < spacing) tag.target = other.target + spacing;
-    }
-  });
-}
-
-// separateTags moves tags that cover each other on the way to their target
-// height straight there.
-function separateTags(tags, height) {
-  const covers = (a, b) => a !== b && Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.current - b.current) < height;
-  for (;;) {
-    const covered = tags.filter((a) => a.current !== a.target && tags.some((b) => covers(a, b)));
-    if (!covered.length) return;
-    for (const tag of covered) tag.current = tag.target;
-  }
-}
-
 // axes returns the directions of a rotated car in world coordinates.
 function axes([x, y, z, w]) {
   return {
@@ -373,4 +279,4 @@ function hull(points) {
   return [...half(sorted), ...half(sorted.reverse())];
 }
 
-if (typeof module !== 'undefined') module.exports = { axes, createRenderer, hull, teamName };
+if (typeof module !== 'undefined') module.exports = { BALL_RADIUS, CEILING, axes, createRenderer, hull, teamName };

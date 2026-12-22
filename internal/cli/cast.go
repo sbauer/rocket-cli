@@ -72,8 +72,8 @@ func writeCast(path, output, title string, crc parsers.CRCValidationMode) error 
 
 const castHelp = `Usage: rocket cast [options] <replay-file|latest|position|name>
 
-Write a web page that plays the match from above. The page is one file that
-works offline.
+Write a web page that plays the match from above or in 3D. The page is one
+file that works offline.
 
 Options (must precede the file or selector):
   -o file                       Page to write, replacing an existing one

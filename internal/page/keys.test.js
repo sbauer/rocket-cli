@@ -10,7 +10,7 @@ const press = (key, event = {}, tagName = 'BODY') => keyAction({ key, target: { 
 test('keys do what the page says', () => {
   const actions = {
     ' ': 'play', ArrowLeft: 'back', ArrowRight: 'forward', Home: 'start', End: 'end',
-    p: 'previousGoal', N: 'nextGoal', s: 'skip', '<': 'slower', '>': 'faster',
+    p: 'previousGoal', N: 'nextGoal', s: 'skip', v: 'view', C: 'camera', '<': 'slower', '>': 'faster',
   };
   for (const [key, action] of Object.entries(actions)) assert.equal(press(key), action, key);
   for (const key of ['x', 'Tab', 'Enter', 'ArrowDown', 'constructor']) assert.equal(press(key), null, key);
