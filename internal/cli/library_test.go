@@ -43,6 +43,41 @@ func copyMalformedPropertyTypeReplay(t *testing.T, dir, name string) string {
 	return path
 }
 
+// setReplayName adds a ReplayName property to a copied fixture and returns the
+// new contents. The header CRC no longer matches.
+func setReplayName(t *testing.T, path, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headerSize := int(binary.LittleEndian.Uint32(data[:4]))
+	var property bytes.Buffer
+	writeString := func(value string) {
+		t.Helper()
+		if err := binary.Write(&property, binary.LittleEndian, int32(len(value)+1)); err != nil {
+			t.Fatal(err)
+		}
+		property.WriteString(value)
+		property.WriteByte(0)
+	}
+	writeString("ReplayName")
+	writeString("StrProperty")
+	if err := binary.Write(&property, binary.LittleEndian, [2]uint32{0, 0}); err != nil {
+		t.Fatal(err)
+	}
+	writeString(name)
+	header := append(bytes.Clone(data[8:8+headerSize-9]), property.Bytes()...)
+	header = append(header, data[8+headerSize-9:8+headerSize]...)
+	modified := append(bytes.Clone(data[:8]), header...)
+	modified = append(modified, data[8+headerSize:]...)
+	binary.LittleEndian.PutUint32(modified[:4], uint32(len(header)))
+	if err := os.WriteFile(path, modified, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return modified
+}
+
 func runLibrary(t *testing.T, code int, args ...string) (string, string) {
 	t.Helper()
 	var out, diagnostics bytes.Buffer
@@ -134,7 +169,7 @@ func TestLibraryDiagnostics(t *testing.T) {
 	runLibrary(t, 1, "replays", "list", "--dir", filepath.Join(dir, "missing"))
 	for _, args := range [][]string{
 		{"replays"}, {"replays", "unknown"}, {"replays", "list", "extra"},
-		{"replays", "list", "--crc", "invalid"}, {"replays", "list", "--unknown"},
+		{"replays", "list", "--crc", "invalid"}, {"replays", "list", "--format", "csv"}, {"replays", "list", "--unknown"},
 	} {
 		runLibrary(t, 2, args...)
 	}
@@ -173,7 +208,7 @@ func TestLibraryListRejectsOversizedReplay(t *testing.T) {
 func TestLibraryMetadataDiagnosticsEscapeControlBytes(t *testing.T) {
 	dir := t.TempDir()
 	path := copyMalformedPropertyTypeReplay(t, dir, "malformed.replay")
-	if _, _, err := libraryMetadata(libraryReplay{path: path}, parsers.CRCValidationAlways); err == nil ||
+	if _, err := libraryMetadata(libraryReplay{path: path}, parsers.CRCValidationAlways); err == nil ||
 		!strings.ContainsRune(err.Error(), '\x1b') {
 		t.Fatalf("malformed fixture error = %v, want parser error containing ESC", err)
 	}
@@ -249,34 +284,7 @@ func TestBackslashReplayFilenameSelector(t *testing.T) {
 func TestReplayNamesAndAmbiguity(t *testing.T) {
 	dir := t.TempDir()
 	path := copyLibraryReplay(t, dir, "one.replay", time.Now())
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	headerSize := int(binary.LittleEndian.Uint32(data[:4]))
-	var property bytes.Buffer
-	writeString := func(value string) {
-		t.Helper()
-		if err := binary.Write(&property, binary.LittleEndian, int32(len(value)+1)); err != nil {
-			t.Fatal(err)
-		}
-		property.WriteString(value)
-		property.WriteByte(0)
-	}
-	writeString("ReplayName")
-	writeString("StrProperty")
-	if err := binary.Write(&property, binary.LittleEndian, [2]uint32{0, 0}); err != nil {
-		t.Fatal(err)
-	}
-	writeString("My match")
-	header := append(bytes.Clone(data[8:8+headerSize-9]), property.Bytes()...)
-	header = append(header, data[8+headerSize-9:8+headerSize]...)
-	modified := append(bytes.Clone(data[:8]), header...)
-	modified = append(modified, data[8+headerSize:]...)
-	binary.LittleEndian.PutUint32(modified[:4], uint32(len(header)))
-	if err := os.WriteFile(path, modified, 0600); err != nil {
-		t.Fatal(err)
-	}
+	modified := setReplayName(t, path, "My match")
 	out, diagnostics := runLibrary(t, 0, "replays", "list", "--crc", "never", "--dir", dir)
 	if !strings.Contains(out, "My match") || diagnostics != "" {
 		t.Fatalf("replay name missing: %s; %s", out, diagnostics)

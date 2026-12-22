@@ -56,7 +56,7 @@ a dash.
 | --- | --- | --- |
 | `summary` | Readable match/player/goal tables, or JSON | Off |
 | `cast` | Web page that plays the match, or a video of it | On |
-| `replays list` | Readable replay-library table | Off |
+| `replays list` | Readable replay-library table, or JSON | Off |
 | `query` | Read-only SQL results as table, JSON, or CSV | Off unless requested |
 | `frames` | JSON with ordered actor events and attribute updates | On |
 | `trajectories` | JSON with known car/ball position samples | On |
@@ -74,6 +74,7 @@ rocket frames match.replay > frames.json
 rocket trajectories match.replay > trajectories.json
 rocket summary -- --example.replay
 rocket replays list
+rocket replays list --format json > library.json
 rocket summary latest
 rocket summary 3
 rocket summary --dir "/path/to/TAGame/Demos" "My match"
@@ -98,7 +99,7 @@ See [match pages](docs/cast.md).
 
 ![A match page: cars and ball from above, with the score, clock, boost and stats](docs/cast.png)
 
-See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
+See [SQL queries](docs/query.md), [summary and library JSON](docs/json.md), and
 [gameplay exports](docs/gameplay.md) for schemas, limits, and examples.
 
 ### Options
@@ -106,6 +107,7 @@ See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
 | Option | Commands | Default | Meaning |
 | --- | --- | --- | --- |
 | `--format text\|json` | `summary` | `text` | Choose readable or JSON output |
+| `--format table\|json` | `replays list` | `table` | Choose readable or JSON output |
 | `--format html\|mp4` | `cast` | `html` | Write a web page or a [video](docs/cast.md#videos) |
 | `--quality low\|medium\|high\|ultra` | `cast` | `high` | Choose the size and quality of a video |
 | `-o file` | `cast` | Replay name with `.html` or `.mp4`, in the current directory | Choose the file to write |
@@ -152,6 +154,11 @@ Ordering uses **file modification time**, newest first, with filename as a
 stable tie-breaker; the recorded date is displayed unchanged. Copying files
 can change this order, and positions can change as the library changes.
 Subdirectories are not scanned.
+
+`replays list --format json` writes the same replays in the same order as one
+versioned JSON object, with full paths and modification times in UTC. Missing
+metadata is `null`, and an unreadable replay stays in the list with the reason.
+See [library JSON](docs/json.md#library-json).
 
 `summary` and `cast` accept `latest`, a position such as `3`, or an exact filename,
 filename without its extension, or saved `ReplayName`. Names are

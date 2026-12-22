@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
+	"time"
 
 	rocket "github.com/sbauer/go-rocket"
+	"github.com/sbauer/go-rocket/parsers"
 )
 
 type summaryJSON struct {
@@ -84,6 +87,65 @@ type highlightJSON struct {
 	Car       string `json:"car"`
 	Ball      string `json:"ball"`
 	GoalActor string `json:"goal_actor"`
+}
+
+type libraryJSON struct {
+	SchemaVersion int                 `json:"schema_version"`
+	Directory     string              `json:"directory"`
+	Replays       []libraryReplayJSON `json:"replays"`
+}
+
+type libraryReplayJSON struct {
+	Position           int     `json:"position"`
+	Path               string  `json:"path"`
+	File               string  `json:"file"`
+	Modified           *string `json:"modified"`
+	Status             string  `json:"status"`
+	Error              *string `json:"error"`
+	Name               *string `json:"name"`
+	Date               *string `json:"date"`
+	MapName            *string `json:"map"`
+	MatchType          *string `json:"match_type"`
+	BlueScore          *int32  `json:"blue_score"`
+	BlueScoreDerived   bool    `json:"blue_score_derived"`
+	OrangeScore        *int32  `json:"orange_score"`
+	OrangeScoreDerived bool    `json:"orange_score_derived"`
+}
+
+func newLibraryJSON(directory string, files []libraryReplay, crc parsers.CRCValidationMode, stderr io.Writer) libraryJSON {
+	result := libraryJSON{SchemaVersion: 1, Directory: directory, Replays: []libraryReplayJSON{}}
+	for i, file := range files {
+		metadata, err := libraryMetadata(file, crc)
+		if err != nil {
+			fmt.Fprintf(stderr, "rocket: library metadata: %s\n", text(err.Error()))
+		}
+		result.Replays = append(result.Replays, newLibraryReplayJSON(i+1, file, metadata, err))
+	}
+	return result
+}
+
+func newLibraryReplayJSON(position int, file libraryReplay, metadata replayMetadata, err error) libraryReplayJSON {
+	entry := libraryReplayJSON{
+		Position: position, Path: file.path, File: filepath.Base(file.path), Status: "ok",
+	}
+	// The time is unknown when the file itself could not be inspected.
+	if !file.modified.IsZero() {
+		modified := file.modified.UTC().Format(time.RFC3339)
+		entry.Modified = &modified
+	}
+	if err != nil {
+		reason := err.Error()
+		entry.Status, entry.Error = "unreadable", &reason
+		return entry
+	}
+	match := metadata.match
+	entry.Name = metadata.name
+	entry.Date = present(metadata.properties, "Date", match.Date)
+	entry.MapName = present(metadata.properties, "MapName", match.MapName)
+	entry.MatchType = present(metadata.properties, "MatchType", match.MatchType)
+	entry.BlueScore, entry.BlueScoreDerived = match.Team0Score, match.Team0ScoreDerived
+	entry.OrangeScore, entry.OrangeScoreDerived = match.Team1Score, match.Team1ScoreDerived
+	return entry
 }
 
 func newSummaryJSON(replay *rocket.Replay, match rocket.MatchData) summaryJSON {
