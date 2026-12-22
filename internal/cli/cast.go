@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/sbauer/go-rocket/parsers"
 	"github.com/sbauer/go-rocket/timeline"
@@ -93,7 +94,7 @@ func writeCast(path, output string, crc parsers.CRCValidationMode, write func(io
 
 // writeVideo shows the progress on a terminal, because it can take minutes.
 func writeVideo(w io.Writer, match *timeline.Timeline, quality string, stderr io.Writer) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
 	var progress func(float64)
 	if file, ok := stderr.(*os.File); ok {
@@ -113,6 +114,18 @@ func writeVideo(w io.Writer, match *timeline.Timeline, quality string, stderr io
 		return errors.New("interrupted")
 	}
 	return err
+}
+
+// stopSignals returns the signals that end the program, so that the browser can
+// be closed first. Those that are ignored stay so, as with nohup.
+func stopSignals() []os.Signal {
+	signals := []os.Signal{syscall.SIGTERM}
+	for _, other := range []os.Signal{os.Interrupt, syscall.SIGHUP} {
+		if !signal.Ignored(other) {
+			signals = append(signals, other)
+		}
+	}
+	return signals
 }
 
 const castHelp = `Usage: rocket cast [options] <replay-file|latest|position|name>

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -109,9 +110,9 @@ func (r *recording) record(ctx context.Context, w io.Writer, browser string, mat
 	go server.Serve(listener)
 	defer server.Close()
 
-	ctx, cancel := context.WithCancel(ctx)
+	browserCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd, err := openPage(ctx, browser, profile, "http://"+listener.Addr().String()+path)
+	cmd, err := openPage(browserCtx, browser, profile, "http://"+listener.Addr().String()+path)
 	if err != nil {
 		return err
 	}
@@ -133,7 +134,21 @@ func (r *recording) record(ctx context.Context, w io.Writer, browser string, mat
 		return err
 	}
 	r.track.width, r.track.height, r.track.rate = r.format.Width, r.format.Height, r.format.Rate
-	return writeMP4(w, &r.track, bufio.NewReaderSize(r.media, 1<<20))
+	return writeMP4(cancelWriter{ctx, w}, &r.track, bufio.NewReaderSize(r.media, 1<<20))
+}
+
+// A cancelWriter fails once its context is done. A video can have gigabytes, and
+// is copied in small parts.
+type cancelWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (c cancelWriter) Write(data []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.w.Write(data)
 }
 
 // wait returns when the browser has sent the whole video, or failed to.
@@ -188,8 +203,12 @@ func (r *recording) handler(path string, html []byte) http.Handler {
 		})
 	}
 	handle("config", func(request *http.Request, body []byte) error {
-		r.track.config = body
-		r.track.color = parseColor(request)
+		// The file has one configuration for all pictures. Browsers can send it again.
+		color := parseColor(request)
+		if r.track.config != nil && !(bytes.Equal(r.track.config, body) && reflect.DeepEqual(r.track.color, color)) {
+			return errors.New("the browser changed how it encodes the pictures during the video")
+		}
+		r.track.config, r.track.color = body, color
 		return nil
 	})
 	handle("pictures", func(_ *http.Request, body []byte) error { return r.receive(body) })

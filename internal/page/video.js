@@ -6,6 +6,7 @@
 const BATCH_SIZE = 4e6;
 const REPORT_TIME = 3000; // The server gives up after a minute without any news.
 const KEY_SECONDS = 2; // How far apart players can start.
+const SCORE_WIDTH = 268; // With the clock.
 
 // The numbers that MP4 files use for the names of colors.
 const COLOR_CODES = {
@@ -20,8 +21,8 @@ async function encodeVideo(timeline, format, send) {
   if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(config)).supported) {
     throw new Error('this browser cannot encode H.264 videos of this quality');
   }
-  const draw = createVideoDrawing(timeline, format);
-  if (!draw) throw new Error('this browser cannot draw in 3D');
+  const drawing = createVideoDrawing(timeline, format);
+  if (!drawing) throw new Error('this browser cannot draw in 3D');
 
   const playback = createPlayback(timeline);
   const count = Math.max(1, Math.ceil((timeline.duration * rate) / 1000));
@@ -61,7 +62,7 @@ async function encodeVideo(timeline, format, send) {
   });
   encoder.configure(config);
   for (let i = 0; i < count && !failure; i++) {
-    const picture = new VideoFrame(draw(playback.stateAt((i * 1000) / rate)), { timestamp: Math.round((i * 1e6) / rate), duration: Math.round(1e6 / rate) });
+    const picture = new VideoFrame(drawing.draw(playback.stateAt((i * 1000) / rate)), { timestamp: Math.round((i * 1e6) / rate), duration: Math.round(1e6 / rate) });
     encoder.encode(picture, { keyFrame: i % (KEY_SECONDS * rate) === 0 });
     picture.close();
     while (encoder.encodeQueueSize > 8 && !failure) await new Promise((done) => encoder.addEventListener('dequeue', done, { once: true }));
@@ -69,6 +70,7 @@ async function encodeVideo(timeline, format, send) {
     while (waiting > 2) await sending;
   }
   if (!failure) await encoder.flush();
+  if (!failure) drawing.check(); // The browser can notice it after the last picture.
   sendPictures();
   await sending;
   if (failure) throw failure;
@@ -90,8 +92,9 @@ function colorQuery(space) {
   return query;
 }
 
-// createVideoDrawing returns a function that draws a state and returns the
-// canvas, or null if the browser cannot do that. Sizes are for a picture of 1280 by 720.
+// createVideoDrawing returns null if the browser cannot draw a video. Otherwise
+// draw draws a state and returns the canvas, and check throws an error if a
+// picture can be wrong. Sizes are for a picture of 1280 by 720.
 function createVideoDrawing(timeline, { width, height, scene: quality }) {
   const sceneCanvas = document.createElement('canvas');
   const scene = createScene(sceneCanvas, timeline);
@@ -110,6 +113,15 @@ function createVideoDrawing(timeline, { width, height, scene: quality }) {
   tags.resize(w);
   const cameras = createCameras(timeline);
   const nameOf = (player) => timeline.players[player].name;
+  let lost = false;
+  for (const [target, type] of [[sceneCanvas, 'webglcontextlost'], [canvas, 'contextlost']]) {
+    target.addEventListener(type, () => { lost = true; });
+  }
+
+  // Without its context a canvas stays empty, and drawing on it is not an error.
+  function check() {
+    if (lost || sceneCanvas.getContext('webgl2').isContextLost()) throw new Error('the graphics card stopped drawing, for example because its driver restarted');
+  }
 
   // row draws boxes with text next to each other: [text, background, color, width].
   function row(boxes, x, y, tall, size, weight = 600) {
@@ -127,12 +139,16 @@ function createVideoDrawing(timeline, { width, height, scene: quality }) {
     });
   }
 
+  // drawDemos keeps to the right of the score.
   function drawDemos(demos) {
     context.font = `600 18px ${FONT}`;
     context.textAlign = 'left';
     context.textBaseline = 'middle';
+    const verb = ' demolished ';
+    const widest = (w / 2 - SCORE_WIDTH / 2 - 56 - context.measureText(verb).width) / 2;
+    const name = (player) => shorten(context, nameOf(player), widest);
     demos.forEach((demo, i) => {
-      const parts = [[nameOf(demo.attacker), demo.attackerTeam], [' demolished ', null], [nameOf(demo.victim), demo.victimTeam]];
+      const parts = [[name(demo.attacker), demo.attackerTeam], [verb, null], [name(demo.victim), demo.victimTeam]];
       const widths = parts.map(([text]) => context.measureText(text).width);
       const wide = widths.reduce((sum, value) => sum + value, 20);
       const top = 20 + i * 34;
@@ -148,16 +164,17 @@ function createVideoDrawing(timeline, { width, height, scene: quality }) {
     });
   }
 
-  return (state) => {
+  function draw(state) {
     const camera = cameras.at('broadcast', state.time);
     const view = scene.render(state, camera);
     context.drawImage(sceneCanvas, 0, 0, w, h);
+    check();
     tags.draw(state.time, placeCars(state.cars, view, camera, w, h));
     const { score, clock, goal, countdown } = state;
     const time = clock ? `${clock.overtime ? '+' : ''}${clockText(clock.seconds)}` : '';
     row([
       [String(score ? score.blue : 0), '#1f5fd0', '#ffffff', 76],
-      ...(clock ? [[time, '#14212b', '#ffffff', 116]] : []),
+      ...(clock ? [[time, '#14212b', '#ffffff', SCORE_WIDTH - 2 * 76]] : []),
       [String(score ? score.orange : 0), '#c24e00', '#ffffff', 76],
     ], w / 2, 20, 44, 32, 700);
     if (countdown !== null) {
@@ -168,7 +185,9 @@ function createVideoDrawing(timeline, { width, height, scene: quality }) {
     drawDemos(state.demos);
     if (goal) row([['Goal', goal.team === 1 ? '#c24e00' : '#1f5fd0', '#ffffff'], [goal.name || TEAM_NAMES[goal.team], '#14212b', '#ffffff']], w / 2, h - 80, 52, 28);
     return canvas;
-  };
+  }
+
+  return { draw, check };
 }
 
 if (typeof document !== 'undefined' && document.getElementById('format')) {
@@ -180,3 +199,4 @@ if (typeof document !== 'undefined' && document.getElementById('format')) {
   (async () => encodeVideo(read('timeline'), read('format'), send))()
     .then(() => send('done'), (error) => send('error', String((error && error.message) || error)));
 }
+if (typeof module !== 'undefined') module.exports = { encodeVideo };

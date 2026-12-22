@@ -10,8 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestCLIIntegration(t *testing.T) {
@@ -106,6 +109,89 @@ func TestCLIIntegration(t *testing.T) {
 			if !strings.HasPrefix(page, "<!DOCTYPE html>") || !strings.HasSuffix(page, "</html>") {
 				t.Errorf("got more or less than the page: %.40q", page)
 			}
+		}
+	})
+
+	t.Run("stopping a video", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("needs signals and a shell")
+		}
+		for _, tt := range []struct {
+			name, before string
+			signals      []os.Signal
+		}{
+			{"interrupt", "", []os.Signal{os.Interrupt}},
+			{"terminate", "", []os.Signal{syscall.SIGTERM}},
+			{"hang up", "", []os.Signal{syscall.SIGHUP}},
+			{"hang up is ignored", "trap '' HUP; ", []os.Signal{syscall.SIGHUP, syscall.SIGTERM}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				tools, output, temporary := t.TempDir(), t.TempDir(), t.TempDir()
+				browser, started := filepath.Join(tools, "browser"), filepath.Join(tools, "started")
+				if err := os.WriteFile(browser, []byte("#!/bin/sh\necho $$ > '"+started+".new'\nmv '"+started+".new' '"+started+"'\nexec sleep 60\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				video := filepath.Join(output, "match.mp4")
+				if err := os.WriteFile(video, []byte("old"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				var stderr bytes.Buffer
+				cmd := exec.Command("/bin/sh", "-c", tt.before+`exec "$0" "$@"`, binary, "cast", "--format", "mp4", "-o", video, fixture)
+				cmd.Env = append(os.Environ(), "ROCKET_BROWSER="+browser, "TMPDIR="+temporary)
+				cmd.Stderr = &stderr
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				exited := make(chan struct{})
+				go func() {
+					cmd.Wait()
+					close(exited)
+				}()
+				defer cmd.Process.Kill()
+				var id []byte
+				for deadline := time.Now().Add(20 * time.Second); len(id) == 0; time.Sleep(10 * time.Millisecond) {
+					if id, _ = os.ReadFile(started); time.Now().After(deadline) {
+						t.Fatal("the browser did not start")
+					}
+				}
+				for i, signal := range tt.signals {
+					if i > 0 {
+						select {
+						case <-exited:
+							t.Fatalf("stopped by %v: %s", tt.signals[i-1], &stderr)
+						case <-time.After(300 * time.Millisecond):
+						}
+					}
+					if err := cmd.Process.Signal(signal); err != nil {
+						t.Fatal(err)
+					}
+				}
+				select {
+				case <-exited:
+				case <-time.After(20 * time.Second):
+					t.Fatal("did not stop")
+				}
+				if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), "interrupted") {
+					t.Errorf("exit %d: %s", code, &stderr)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(id)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if process, err := os.FindProcess(pid); err == nil && process.Signal(syscall.Signal(0)) == nil {
+					process.Kill()
+					t.Error("the browser still runs")
+				}
+				if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
+					t.Errorf("left temporary files %v (%v)", left, err)
+				}
+				if left, err := os.ReadDir(output); err != nil || len(left) != 1 {
+					t.Errorf("left files next to the video %v (%v)", left, err)
+				}
+				if content, err := os.ReadFile(video); err != nil || string(content) != "old" {
+					t.Errorf("changed the existing file: %q (%v)", content, err)
+				}
+			})
 		}
 	})
 

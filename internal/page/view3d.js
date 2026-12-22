@@ -233,4 +233,4 @@ function createAutoQuality() {
   return { add, limit, retry, get name() { return names[level]; } };
 }
 
-if (typeof module !== 'undefined') module.exports = { createAutoQuality, createView3d };
+if (typeof module !== 'undefined') module.exports = { MAX_PIXELS, createAutoQuality, createView3d, placeCars };

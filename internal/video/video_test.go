@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,12 @@ func actAsBrowser(act, url string) error {
 		steps[2][1] = total
 	case "cuts a picture":
 		steps[2][1] = steps[2][1][:10]
+	case "repeats the configuration":
+		steps = slices.Insert(steps, 2, steps[0])
+	case "changes the configuration":
+		steps = slices.Insert(steps, 2, [2]string{steps[0][0], "other"})
+	case "changes the colors":
+		steps = slices.Insert(steps, 2, [2]string{"config?primaries=9&transfer=1&matrix=9&full=false", steps[0][1]})
 	}
 	for _, step := range steps {
 		if err := post(step[0], step[1]); err != nil {
@@ -95,6 +102,9 @@ func TestWrite(t *testing.T) {
 		{"fails", "cannot encode"},
 		{"loses a picture", "sent 2 of 3 pictures"},
 		{"cuts a picture", "unexpected EOF"},
+		{"repeats the configuration", ""},
+		{"changes the configuration", "changed how it encodes"},
+		{"changes the colors", "changed how it encodes"},
 	} {
 		t.Run(tt.act, func(t *testing.T) {
 			t.Setenv(BrowserVariable, program)
@@ -138,6 +148,37 @@ func TestWriteCancelled(t *testing.T) {
 	start := time.Now()
 	if err := Write(ctx, io.Discard, match(), "low", nil); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 10*time.Second {
 		t.Errorf("got %v after %v", err, time.Since(start))
+	}
+}
+
+// A slowDisk is still writing the start of the file when the video is cancelled.
+type slowDisk struct {
+	cancel context.CancelFunc
+	writes int
+	bytes.Buffer
+}
+
+func (d *slowDisk) Write(data []byte) (int, error) {
+	d.cancel()
+	d.writes++
+	return d.Buffer.Write(data)
+}
+
+func TestWriteCancelledWhileCopying(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(BrowserVariable, program)
+	t.Setenv(actVariable, "works")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	disk := &slowDisk{cancel: cancel}
+	if err := Write(ctx, disk, match(), "low", nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	if disk.writes != 1 || bytes.Contains(disk.Bytes(), []byte("onetwo")) {
+		t.Errorf("wrote %d times after it was cancelled", disk.writes-1)
 	}
 }
 
