@@ -206,16 +206,19 @@ function createRenderer(canvas, timeline) {
 
     tags.sort((a, b) => b.y - a.y || a.car.player - b.car.player);
     placeTags(tags, tagHeight + 2, top);
-    const shown = new Set();
     for (const tag of tags) {
-      const { car, text } = tag;
       const wanted = tag.y - tag.target;
-      const shift = tagShifts.get(car.player);
-      // Moving gradually avoids flicker when tags change places.
+      const shift = tagShifts.get(tag.car.player);
+      // Moving gradually is calmer when tags make way for each other.
       const next = moved === null || shift === undefined ? wanted : shift + (wanted - shift) * (1 - Math.exp(-moved / 90));
-      tagShifts.set(car.player, next);
+      tag.current = Math.max(top, tag.y - next);
+    }
+    separateTags(tags, tagHeight);
+    const shown = new Set();
+    for (const { car, text, ...tag } of tags) {
+      const y = tag.current;
+      tagShifts.set(car.player, tag.y - y);
       shown.add(car.player);
-      const y = Math.max(top, tag.y - next);
       context.fillStyle = COLORS[`${teamName(car.team)}Tag`];
       context.beginPath();
       context.rect(tag.x - tag.width / 2, y - tagHeight / 2, tag.width, tagHeight);
@@ -296,6 +299,17 @@ function placeTags(tags, spacing, top) {
       if (Math.abs(tag.target - other.target) < spacing) tag.target = other.target + spacing;
     }
   });
+}
+
+// separateTags moves tags that cover each other on the way to their target
+// height straight there.
+function separateTags(tags, height) {
+  const covers = (a, b) => a !== b && Math.abs(a.x - b.x) < (a.width + b.width) / 2 && Math.abs(a.current - b.current) < height;
+  for (;;) {
+    const covered = tags.filter((a) => a.current !== a.target && tags.some((b) => covers(a, b)));
+    if (!covered.length) return;
+    for (const tag of covered) tag.current = tag.target;
+  }
 }
 
 // axes returns the directions of a rotated car in world coordinates.

@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -57,11 +56,6 @@ func cast(args []string, stdout, stderr io.Writer) error {
 
 // writeCast leaves an existing page alone unless the whole new page can be written.
 func writeCast(path, output, title string, crc parsers.CRCValidationMode) error {
-	if in, err := os.Stat(path); err == nil {
-		if out, err := os.Stat(output); err == nil && os.SameFile(in, out) {
-			return fmt.Errorf("the page would overwrite the replay %q", path)
-		}
-	}
 	replay, err := parseReplay(path, crc, true)
 	if err != nil {
 		return err
@@ -70,7 +64,7 @@ func writeCast(path, output, title string, crc parsers.CRCValidationMode) error 
 	if err != nil {
 		return fmt.Errorf("timeline of %q: %w", path, err)
 	}
-	if err := replaceFile(output, func(w io.Writer) error { return page.Write(w, title, match) }); err != nil {
+	if err := replaceFile(output, path, func(w io.Writer) error { return page.Write(w, title, match) }); err != nil {
 		return fmt.Errorf("write page: %w", err)
 	}
 	return nil

@@ -102,3 +102,41 @@ test('name tags stay readable wherever the cars are', () => {
     }
   }
 });
+
+test('name tags stay readable while they move', () => {
+  const { canvas, renderer, resize } = setup(['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth']);
+  const render = (time, positions) => {
+    canvas.rects = [];
+    renderer.render({ time, balls: [], cars: positions.map((position, i) => car(i, position)) });
+    assertReadable(canvas.rects, canvas);
+    return canvas.rects.map((rect) => rect.y);
+  };
+  resize(800);
+  render(0, [[3600, -100, 17], [3600, 100, 17]]);
+  render(30, [[3660, -100, 17], [3660, 100, 17]]); // One tag goes from above its car to below it.
+
+  // Without others in the way, a tag still moves gradually.
+  const [, stacked] = render(1000, [[0, 0, 17], [0, 100, 17]]);
+  const [, moving] = render(1030, [[0, -2000, 17], [0, 100, 17]]);
+  const [, settled] = render(9000, [[0, -2000, 17], [0, 100, 17]]);
+  assert.ok(stacked < moving && moving < settled, `${stacked}, ${moving}, ${settled}`);
+
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const width of [320, 800, 1600]) {
+    resize(width);
+    // Cars that bounce around a small area at a wall.
+    const cars = Array.from({ length: 6 }, () => ({ at: [3300 + 700 * random(), 1500 * random(), 17], speed: [0, 1].map(() => 4 * random() - 2) }));
+    for (const side of [1, -1]) {
+      for (let time = 0; time < 60000; time += 33) {
+        for (const { at, speed } of cars) {
+          [[3000, 4090], [0, 1500]].forEach(([low, high], i) => {
+            if (at[i] + 33 * speed[i] < low || at[i] + 33 * speed[i] > high) speed[i] = -speed[i];
+            at[i] += 33 * speed[i];
+          });
+        }
+        render(time, cars.map(({ at }) => [side * at[0], at[1], at[2]]));
+      }
+    }
+  }
+});

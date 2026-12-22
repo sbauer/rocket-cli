@@ -10,8 +10,9 @@ import (
 )
 
 // replaceFile creates a file or replaces its content. If that fails, an
-// existing file keeps its content.
-func replaceFile(name string, write func(io.Writer) error) (err error) {
+// existing file keeps its content. It never writes to the replay, whatever name
+// that has.
+func replaceFile(name, replay string, write func(io.Writer) error) (err error) {
 	previous, err := os.Stat(name)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err // The file can exist, and could even be the replay.
@@ -24,6 +25,15 @@ func replaceFile(name string, write func(io.Writer) error) (err error) {
 			return err
 		}
 		opened, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return err
+		}
+		// Only the opened file tells what names such as /dev/stdout lead to.
+		input, err := os.Stat(replay)
+		if err == nil && os.SameFile(opened, input) {
+			err = fmt.Errorf("the page would overwrite the replay %q", replay)
+		}
 		if err != nil {
 			file.Close()
 			return err

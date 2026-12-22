@@ -51,7 +51,7 @@ func TestFollowLinks(t *testing.T) {
 		}
 	}
 
-	if err := replaceFile(filepath.Join(root, "latest.html"), func(w io.Writer) error {
+	if err := replaceFile(filepath.Join(root, "latest.html"), root, func(w io.Writer) error {
 		_, err := io.WriteString(w, "page")
 		return err
 	}); err != nil {
@@ -110,7 +110,7 @@ func TestReplaceFile(t *testing.T) {
 				}
 			}
 
-			err := replaceFile(output, func(w io.Writer) error {
+			err := replaceFile(output, "replace_file.go", func(w io.Writer) error {
 				if _, err := io.WriteString(w, "new "); err != nil || tt.err != nil {
 					return errors.Join(err, tt.err)
 				}

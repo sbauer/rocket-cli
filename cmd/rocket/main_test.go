@@ -109,6 +109,34 @@ func TestCLIIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("cast onto the replay", func(t *testing.T) {
+		for _, output := range []string{"/dev/stdout", "/dev/fd/3"} {
+			if _, err := os.Stat(filepath.Dir(output)); err != nil {
+				t.Skip(err)
+			}
+			replay := filepath.Join(t.TempDir(), "match.replay")
+			if err := os.WriteFile(replay, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// As with >>, which does not empty the file first.
+			file, err := os.OpenFile(replay, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			cmd := exec.Command(binary, "cast", "-o", output, replay)
+			cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = file, &stderr, []*os.File{file}
+			err = cmd.Run()
+			file.Close()
+			if err == nil || !strings.Contains(stderr.String(), "overwrite the replay") {
+				t.Errorf("cast to %s: %v: %s", output, err, &stderr)
+			}
+			if after, err := os.ReadFile(replay); err != nil || !bytes.Equal(after, original) {
+				t.Errorf("cast to %s changed the replay (%v)", output, err)
+			}
+		}
+	})
+
 	t.Run("match summary", func(t *testing.T) {
 		out, _ := run(t, 0, "summary", fixture)
 		for _, want := range []string{"Map: UF_Day_P", "Match type: Private",
