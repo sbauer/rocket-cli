@@ -17,13 +17,14 @@ Repository-specific guidelines for working on `rocket-cli`.
   - `go vet -mod=readonly ./...`
   - `go test -mod=readonly -race ./...`
   - `go build -mod=readonly ./...`
+  - `node --test internal/page/*.test.js` (the page that `rocket cast` writes; needs only Node, no packages)
 - **Read-only CLI & parser boundaries:**
   - `rocket` inspects replays via `github.com/sbauer/go-rocket`; do not duplicate replay parsing logic in this repository, never modify input replay files, and avoid creating background cache or index files.
   - Keep SQL queries strictly read-only and enforce the 64 MiB replay input size limit (`maxReplayInputBytes`) before parsing.
 - **CLI streams, exit codes & errors:**
   - Keep `cmd/rocket` thin and route command logic through `internal/cli.Run(args, stdout, stderr) int` so commands remain testable with isolated streams.
   - Preserve explicit exit codes: `0` for success (including `--help` and `--version`), `1` for runtime/file/parse/CRC/query/output errors, and `2` for CLI usage/flag/argument errors (via `*usageError`).
-  - Write successful command output only to `stdout` and diagnostics (`rocket: ...`) to `stderr`. Wrap errors with `fmt.Errorf("...: %w", err)` and sanitize replay-derived text and diagnostics (e.g., via `text(...)` and `safeQueryError`) so untrusted replay data cannot inject terminal control characters.
+  - Write successful command output only to `stdout` and diagnostics (`rocket: ...`) to `stderr`. The exception is `cast`, which writes a file and reports its name on `stderr`, because the page itself can go to stdout (`-o /dev/stdout`). Wrap errors with `fmt.Errorf("...: %w", err)` and sanitize replay-derived text and diagnostics (e.g., via `text(...)` and `safeQueryError`) so untrusted replay data cannot inject terminal control characters.
 - **Explicit output contracts:**
   - Complete parsing and encoding before writing output (e.g., `writeJSON` marshals the full payload before writing so failures emit no partial JSON).
   - Preserve the versioned output contracts documented in `docs/json.md`, `docs/query.md`, and `docs/gameplay.md`: use `null` for absent optional scalars, non-null arrays (`nonNil`) for empty collections, and decimal strings for unsigned 64-bit identifiers (`online_id`). Update the relevant `docs/*.md` and `README.md` whenever CLI flags or output contracts change.

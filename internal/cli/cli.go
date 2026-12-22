@@ -49,6 +49,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return summary(args[1:], stdout, stderr)
 	case "replays":
 		return replays(args[1:], stdout, stderr)
+	case "cast":
+		return cast(args[1:], stdout, stderr)
 	case "query":
 		if err := query(args[1:], stdout); err != nil {
 			var usage *usageError
@@ -111,33 +113,40 @@ func summary(args []string, stdout, stderr io.Writer) error {
 }
 
 func parseReplay(path string, crc parsers.CRCValidationMode, decode bool) (*rocket.Replay, error) {
+	replay, _, err := parseReplayFile(path, crc, decode)
+	return replay, err
+}
+
+// parseReplayFile also returns the file that it read, which paths such as
+// /dev/stdin do not identify.
+func parseReplayFile(path string, crc parsers.CRCValidationMode, decode bool) (*rocket.Replay, os.FileInfo, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("parse %q: %w", path, err)
+		return nil, nil, fmt.Errorf("parse %q: %w", path, err)
 	}
 	defer file.Close()
 
 	info, err := file.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("inspect replay %q: %w", path, err)
+		return nil, nil, fmt.Errorf("inspect replay %q: %w", path, err)
 	}
 	if info.Size() > maxReplayInputBytes {
-		return nil, replayInputLimitError(path)
+		return nil, nil, replayInputLimitError(path)
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, maxReplayInputBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read replay %q: %w", path, err)
+		return nil, nil, fmt.Errorf("read replay %q: %w", path, err)
 	}
 	if int64(len(data)) > maxReplayInputBytes {
-		return nil, replayInputLimitError(path)
+		return nil, nil, replayInputLimitError(path)
 	}
 	replay, err := parsers.ParseWithOptions(source.FromBytes(data),
 		parsers.ParseOptions{CRCValidation: crc, DecodeNetwork: decode})
 	if err != nil {
-		return nil, fmt.Errorf("parse %q: %w", path, err)
+		return nil, nil, fmt.Errorf("parse %q: %w", path, err)
 	}
-	return replay, nil
+	return replay, info, nil
 }
 
 const maxReplayInputBytes = 64 << 20
@@ -165,6 +174,7 @@ Read-only Rocket League replay inspection using go-rocket.
 
 Commands:
   summary     Show match details, teams, players, and goals
+  cast        Write a web page that plays the match
   replays list List the replay library, newest first
   query       Query replay data with read-only SQL
   frames      Export decoded network frames as JSON

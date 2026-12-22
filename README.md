@@ -1,9 +1,9 @@
 # rocket
 
-A read-only Go CLI for inspecting Rocket League `.replay` files using
+A Go CLI for inspecting Rocket League `.replay` files using
 [go-rocket](https://github.com/sbauer/go-rocket). View match details in the
-terminal, query replay data with SQL, export a JSON summary, or explicitly
-decode gameplay frames and car/ball trajectories. The CLI does not implement
+terminal, watch the match on a web page, query replay data with SQL, export a
+JSON summary, or explicitly decode gameplay frames and car/ball trajectories. The CLI does not implement
 its own replay parser or modify input files.
 
 ## Install
@@ -43,14 +43,15 @@ binaries instead.
 
 ## Commands
 
-Inspection commands accept exactly one file or, for `summary`, a library
-selector. Put options **before** the file path or selector.
+Inspection commands accept exactly one file or, for `summary` and `cast`, a
+library selector. Put options **before** the file path or selector.
 Quote paths containing spaces. Use `--` before a file whose name starts with
 a dash.
 
 | Command | Output | Network decoding |
 | --- | --- | --- |
 | `summary` | Readable match/player/goal tables, or JSON | Off |
+| `cast` | Web page that plays the match | On |
 | `replays list` | Readable replay-library table | Off |
 | `query` | Read-only SQL results as table, JSON, or CSV | Off unless requested |
 | `frames` | JSON with ordered actor events and attribute updates | On |
@@ -60,6 +61,8 @@ a dash.
 rocket summary match.replay
 rocket summary "/path/to/My Match.replay"
 rocket summary --format json match.replay > summary.json
+rocket cast match.replay
+rocket cast -o final.html latest
 rocket query --sql "SELECT name, goals FROM players ORDER BY goals DESC" match.replay
 rocket query --decode-network --format csv --sql "SELECT frame, x, y, z FROM positions WHERE kind = 'ball'" match.replay > ball.csv
 rocket frames match.replay > frames.json
@@ -82,6 +85,10 @@ the library's internal replay representation. Absent optional scalars are
 decimal strings so clients do not lose unsigned 64-bit precision. Replay dates
 retain their original strings without an assumed timezone.
 
+`cast` writes one HTML file that plays the match from above, with the cars, ball,
+player names and score. It opens straight from disk and needs no network access.
+See [match pages](docs/cast.md).
+
 See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
 [gameplay exports](docs/gameplay.md) for schemas, limits, and examples.
 
@@ -90,7 +97,8 @@ See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
 | Option | Commands | Default | Meaning |
 | --- | --- | --- | --- |
 | `--format text\|json` | `summary` | `text` | Choose readable or JSON output |
-| `--dir directory` | `summary`, `replays list` | Auto-detect | Override the replay library |
+| `-o file` | `cast` | Replay name with `.html`, in the current directory | Choose the page to write |
+| `--dir directory` | `summary`, `cast`, `replays list` | Auto-detect | Override the replay library |
 | `--format table\|json\|csv` | `query` | `table` | Choose the query result format |
 | `--sql <statement>` | `query` | Required | One read-only SQL query |
 | `--decode-network` | `query` | Off | Decode known car/ball positions |
@@ -113,7 +121,8 @@ rocket trajectories --help
 rocket --version
 ```
 
-Successful data output goes to stdout; diagnostics go to stderr. Parsing and
+Successful data output goes to stdout, except that `cast` writes a file;
+diagnostics and the name of that file go to stderr. Parsing and
 encoding must succeed before JSON is written. An output-device failure still
 returns an error even if some bytes have already been written.
 
@@ -133,7 +142,7 @@ stable tie-breaker; the recorded date is displayed unchanged. Copying files
 can change this order, and positions can change as the library changes.
 Subdirectories are not scanned.
 
-`summary` accepts `latest`, a position such as `3`, or an exact filename,
+`summary` and `cast` accept `latest`, a position such as `3`, or an exact filename,
 filename without its extension, or saved `ReplayName`. Names are
 case-sensitive. Ambiguous names fail with matching paths; use a position or
 explicit path instead. An existing local path always wins over a selector,
@@ -166,8 +175,9 @@ written list, even with metadata diagnostics). Missing metadata displays as
 position selection only parse the selected replay; name selection inspects
 metadata to detect ambiguous saved names. Large libraries can therefore
 take time to list or search by name. Replay inputs larger than 64 MiB are
-rejected before parsing; this limit also applies to `summary`, `frames`, and
-`trajectories`. No replay, index, or cache is written.
+rejected before parsing; this limit also applies to `summary`, `cast`,
+`frames`, and `trajectories`. No replay, index, or cache is written; only `cast`
+writes a file, and it refuses to replace the replay.
 
 ## Limitations
 
@@ -191,10 +201,14 @@ gofmt -w .
 go mod tidy -diff
 go vet -mod=readonly ./...
 go test -mod=readonly -race ./...
+node --test internal/page/*.test.js
 go build -mod=readonly ./...
 ```
 
-CI runs formatting/module checks, vet, race tests, and build on Go 1.24 and
+The page's scripts are plain JavaScript without a build step; only their tests
+need Node.js.
+
+CI runs formatting/module checks, vet, race tests, script tests, and build on Go 1.24 and
 Go 1.27.3 for branch pushes and pull requests, including dependent PR branches.
 The integration suite builds the executable and runs it against the small,
 attributed [replay fixture](internal/cli/testdata/README.md). Tests generate

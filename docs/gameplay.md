@@ -21,17 +21,22 @@ structs retain their exported Go field names, integers remain exact JSON
 numbers, and byte slices are base64 strings. Use a lossless number parser for
 64-bit IDs in attribute values; summary player IDs are strings.
 
-Spawn locations retain raw integer network units. Do not mix these directly
-with trajectory positions, which go-rocket normalizes by dividing spawn
-coordinates by 100. Frames, actor events, and updates retain stream order.
+Spawn locations are whole Unreal units, the same units as trajectory positions.
+Frames, actor events, and updates retain stream order.
 Actor IDs may be reused after deletion.
 
 ## Trajectories
 
+Up to `v0.1.0`, spawn samples and all positions from the oldest replays were 100
+times too small, spawns could have two samples in one frame, and a trajectory
+ended whenever the replay repeated its actors, about every 10 seconds. Exports
+from those versions do not compare directly with newer ones.
+
 The trajectory export contains `trajectories`, each with `actor_id`, `instance`,
 `kind` (`car` or `ball`), `object_name`, and `samples`. The pair `(actor_id,
 instance)` identifies an actor lifetime. Each sample has zero-based `frame`,
-`time`, and `position` (`x`, `y`, `z`), using go-rocket's normalized coordinates.
+`time`, and `position` (`x`, `y`, `z`) in Unreal units. A frame has at most one
+sample per actor.
 Times and frame deltas are in seconds.
 
 Only known spawn and rigid-body positions are exported. Samples are not

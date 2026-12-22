@@ -38,7 +38,7 @@ timezone.
 `positions` requires `--decode-network`: querying it without that option is an
 error. With decoding enabled, it contains only known car and ball spawn and
 rigid-body samples, not interpolated positions. `frame` is zero-based, `time`
-is in seconds, and coordinates use go-rocket's normalized trajectory units.
+is in seconds, and coordinates are in Unreal units.
 Actor IDs can be reused; `(actor_id, instance)` identifies an actor lifetime.
 Actors are not automatically mapped to player names.
 

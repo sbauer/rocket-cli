@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,7 +56,7 @@ func TestCLIIntegration(t *testing.T) {
 	}
 
 	t.Run("help and errors", func(t *testing.T) {
-		for _, command := range []string{"summary", "query", "frames", "trajectories"} {
+		for _, command := range []string{"summary", "cast", "query", "frames", "trajectories"} {
 			out, _ := run(t, 0, command, "--help")
 			if !strings.Contains(out, "Usage: rocket "+command) {
 				t.Fatalf("missing command help: %s", out)
@@ -75,6 +76,74 @@ func TestCLIIntegration(t *testing.T) {
 		}
 		run(t, 1, "summary", "--format", "json", malformed)
 		run(t, 2, "summary", "--format", "xml", fixture)
+	})
+
+	t.Run("cast on stdout", func(t *testing.T) {
+		if _, err := os.Stat("/dev/stdout"); err != nil {
+			t.Skip(err)
+		}
+		// Shells redirect stdout to a pipe or to a file.
+		file, err := os.Create(filepath.Join(t.TempDir(), "match.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		var pipe bytes.Buffer
+		for _, stdout := range []io.Writer{&pipe, file} {
+			var stderr bytes.Buffer
+			cmd := exec.Command(binary, "cast", "-o", "/dev/stdout", fixture)
+			cmd.Stdout, cmd.Stderr = stdout, &stderr
+			if err := cmd.Run(); err != nil || stderr.String() != "Wrote /dev/stdout\n" {
+				t.Fatalf("cast to %T: %v: %s", stdout, err, &stderr)
+			}
+		}
+		content, err := os.ReadFile(file.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, page := range []string{pipe.String(), string(content)} {
+			page = strings.TrimSpace(page)
+			if !strings.HasPrefix(page, "<!DOCTYPE html>") || !strings.HasSuffix(page, "</html>") {
+				t.Errorf("got more or less than the page: %.40q", page)
+			}
+		}
+	})
+
+	t.Run("cast onto the replay", func(t *testing.T) {
+		if _, err := os.Stat("/dev/fd"); err != nil {
+			t.Skip(err)
+		}
+		// Descriptor 3 and stdout append to the replay, as with >>, and stdin reads it.
+		for _, tt := range []struct{ output, input string }{
+			{"/dev/stdout", "match.replay"}, {"/dev/fd/3", "match.replay"},
+			{"match.replay", "/dev/stdin"}, {"/dev/stdout", "/dev/stdin"},
+		} {
+			dir := t.TempDir()
+			replay := filepath.Join(dir, "match.replay")
+			if err := os.WriteFile(replay, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := os.Open(replay)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writer, err := os.OpenFile(replay, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			cmd := exec.Command(binary, "cast", "-o", tt.output, tt.input)
+			cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = dir, reader, writer, &stderr, []*os.File{writer}
+			err = cmd.Run()
+			reader.Close()
+			writer.Close()
+			if err == nil || !strings.Contains(stderr.String(), "overwrite the replay") {
+				t.Errorf("cast %s to %s: %v: %s", tt.input, tt.output, err, &stderr)
+			}
+			if after, err := os.ReadFile(replay); err != nil || !bytes.Equal(after, original) {
+				t.Errorf("cast %s to %s changed the replay (%v)", tt.input, tt.output, err)
+			}
+		}
 	})
 
 	t.Run("match summary", func(t *testing.T) {

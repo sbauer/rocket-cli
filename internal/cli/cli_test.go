@@ -17,6 +17,7 @@ func TestUsage(t *testing.T) {
 	}{
 		{"root help", []string{"--help"}, 0, "Usage:"},
 		{"command help", []string{"summary", "--help"}, 0, "--crc"},
+		{"cast help", []string{"cast", "--help"}, 0, "-o file"},
 		{"missing command", nil, 2, "expected a command"},
 		{"unknown command", []string{"unknown"}, 2, "unknown command"},
 		{"missing file", []string{"summary"}, 2, "exactly one"},
