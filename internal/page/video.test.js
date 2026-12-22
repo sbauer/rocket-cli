@@ -8,12 +8,15 @@ for (const name of ['playback', 'field', 'renderer', 'scene', 'tags', 'view3d', 
   Object.assign(globalThis, require(`./${name}.js`));
 }
 const { encodeVideo } = require('./video.js');
+const realPlayback = createPlayback;
 
 // encode makes a video of 30 pictures, and calls a function before each picture
-// and at the end with the canvases. It returns what was sent, and the boxes that
-// were drawn: [color, left, width].
-async function encode(before, players = [], state = {}) {
+// and at the end with the canvases. It returns what was sent, and what was drawn:
+// boxes as [color, left, width], and texts with the number of the picture.
+async function encode(before, players = [], state = {}, { rate = 30, timeline } = {}) {
   const boxes = [];
+  const texts = [];
+  const stamps = [];
   const canvases = [];
   const canvas = () => {
     const listeners = {};
@@ -27,7 +30,8 @@ async function encode(before, players = [], state = {}) {
       isContextLost: () => created.lost,
       measureText: (text) => ({ width: 9 * text.length }),
       fillRect: (left, top, width) => boxes.push([context.fillStyle, left, width]),
-      setTransform() {}, drawImage() {}, fillText() {},
+      fillText: (text) => texts.push([picture - 1, text]),
+      setTransform() {}, drawImage() {},
     };
     canvases.push(created);
     return created;
@@ -36,7 +40,7 @@ async function encode(before, players = [], state = {}) {
   Object.assign(globalThis, {
     document: { createElement: canvas },
     createScene: () => ({ maxSize: 4096, resize: () => true, render: () => { before(picture++, ...canvases); } }),
-    createPlayback: () => ({ stateAt: (time) => ({ time, cars: [], demos: [], countdown: null, ...state }) }),
+    createPlayback: timeline ? realPlayback : () => ({ stateAt: (time) => ({ time, cars: [], demos: [], countdown: null, ...state }) }),
     createTags: () => ({ resize() {}, draw() {} }),
     createCameras: () => ({ at: () => ({ carScale: 1 }) }),
     VideoFrame: class { constructor(_, { timestamp }) { this.timestamp = timestamp; } close() {} },
@@ -44,14 +48,13 @@ async function encode(before, players = [], state = {}) {
       static async isConfigSupported() { return { supported: true }; }
       constructor({ output }) { this.output = output; this.encodeQueueSize = 0; }
       configure() {}
-      encode({ timestamp }) { this.output({ timestamp, byteLength: 1, type: 'key', copyTo() {} }); }
+      encode({ timestamp }) { stamps.push(timestamp); this.output({ timestamp, byteLength: 1, type: 'key', copyTo() {} }); }
       async flush() { before('end', ...canvases); }
     },
   });
   const sent = [];
-  const timeline = { duration: 1000, players };
-  await encodeVideo(timeline, { width: 1280, height: 720, rate: 30, bitrate: 1e6, codec: 'avc1.4d0020', scene: 'low' }, async (name) => { sent.push(name); });
-  return { sent, picture, boxes };
+  await encodeVideo(timeline || { duration: 1000, players }, { width: 1280, height: 720, rate, bitrate: 1e6, codec: 'avc1.4d0020', scene: 'low' }, async (name) => { sent.push(name); });
+  return { sent, picture, boxes, texts, stamps };
 }
 
 test('a video fails when the graphics card stops drawing', async () => {
@@ -79,5 +82,23 @@ test('demolitions do not cover the score', async () => {
     assert.ok(demo[1] >= orange[1] + orange[2] + 10, `${name}: ${demo} is on ${orange}`);
     assert.equal(demo[1] + demo[2], 1260);
     assert.ok(demo[2] > shortest, `${name} is cut to ${demo[2]}`);
+  }
+});
+
+test('a video ends with the final score', async () => {
+  for (const rate of [30, 60]) {
+    for (const t of [990, 1000]) {
+      const timeline = {
+        duration: 1000, players: [{ name: 'Scorer', team: 1 }], tracks: [],
+        goals: [{ t, player: 0, team: 1, name: 'Scorer' }], score: [{ t: 0, blue: 0, orange: 0 }, { t, blue: 0, orange: 7 }],
+      };
+      const { picture, texts, stamps } = await encode(() => {}, [], {}, { rate, timeline });
+      assert.equal(picture, rate);
+      assert.equal(stamps.length, rate);
+      assert.equal(stamps[rate - 1], Math.round(((rate - 1) * 1e6) / rate));
+      for (const text of ['7', 'Goal', 'Scorer']) {
+        assert.deepEqual(texts.filter(([, drawn]) => drawn === text).map(([number]) => number), [rate - 1], `${text} at ${t} ms and ${rate} pictures a second`);
+      }
+    }
   }
 });

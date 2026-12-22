@@ -62,7 +62,9 @@ async function encodeVideo(timeline, format, send) {
   });
   encoder.configure(config);
   for (let i = 0; i < count && !failure; i++) {
-    const picture = new VideoFrame(drawing.draw(playback.stateAt((i * 1000) / rate)), { timestamp: Math.round((i * 1e6) / rate), duration: Math.round(1e6 / rate) });
+    // The last picture shows the end, because a goal can be right there.
+    const time = i === count - 1 ? timeline.duration : (i * 1000) / rate;
+    const picture = new VideoFrame(drawing.draw(playback.stateAt(time)), { timestamp: Math.round((i * 1e6) / rate), duration: Math.round(1e6 / rate) });
     encoder.encode(picture, { keyFrame: i % (KEY_SECONDS * rate) === 0 });
     picture.close();
     while (encoder.encodeQueueSize > 8 && !failure) await new Promise((done) => encoder.addEventListener('dequeue', done, { once: true }));
