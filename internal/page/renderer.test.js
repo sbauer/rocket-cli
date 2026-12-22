@@ -64,7 +64,7 @@ function assertReadable(rects, canvas) {
 
 test('a window too small for the field can grow again', () => {
   const { canvas, renderer, resize } = setup(['Blue']);
-  const state = { time: 0, balls: [], cars: [car(0, [0, 0, 17])] };
+  const state = { time: 0, balls: [], demos: [], cars: [car(0, [0, 0, 17])] };
   for (const [width, images] of [[800, 1], [0, 1], [800, 2]]) {
     resize(width);
     renderer.render(state);
@@ -78,7 +78,7 @@ test('name tags at the upper wall do not cover each other', () => {
   for (const count of [1, 2, 3, 4]) {
     canvas.rects = [];
     const cars = [-200, 200, 0, 100].slice(0, count).map((y, i) => car(i, [4079, y, 512]));
-    renderer.render({ time: 0, balls: [], cars });
+    renderer.render({ time: 0, balls: [], demos: [], cars });
     assert.equal(canvas.rects.length, count);
     assertReadable(canvas.rects, canvas);
   }
@@ -96,7 +96,7 @@ test('name tags stay readable wherever the cars are', () => {
       const near = (center, limit) => Math.max(-limit, Math.min(limit, center + (2 * random() - 1) * spread));
       canvas.rects = [];
       const cars = Array.from({ length: 8 }, (_, i) => car(i, [near(cx, 4096), near(cy, 5120), random() * 2000]));
-      renderer.render({ time: 1000 * (round + 1), balls: [], cars });
+      renderer.render({ time: 1000 * (round + 1), balls: [], demos: [], cars });
       assert.equal(canvas.rects.length, 8);
       assertReadable(canvas.rects, canvas);
     }
@@ -107,7 +107,7 @@ test('name tags stay readable while they move', () => {
   const { canvas, renderer, resize } = setup(['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth']);
   const render = (time, positions) => {
     canvas.rects = [];
-    renderer.render({ time, balls: [], cars: positions.map((position, i) => car(i, position)) });
+    renderer.render({ time, balls: [], demos: [], cars: positions.map((position, i) => car(i, position)) });
     assertReadable(canvas.rects, canvas);
     return canvas.rects.map((rect) => rect.y);
   };

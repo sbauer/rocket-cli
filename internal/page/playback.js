@@ -13,16 +13,75 @@ const REST_SPEED = 100;
 // between samples is a jump and not a movement.
 const MAX_SPEED = 8000;
 
+// How long the page shows a demolition, the "go" of a kickoff, and a goal whose
+// celebration was not recorded.
+const DEMO_TIME = 4000;
+const MAX_DEMOS = 4;
+const GO_TIME = 900;
+const GOAL_TIME = 3000;
+
+// The celebration of a goal ends at the next kickoff, which comes sooner than
+// this. Some game modes play on after a goal instead.
+const MAX_CELEBRATION = 12000;
+const MIN_CELEBRATION = 500;
+
+// Players without a car for longer than this have left. Respawns take 3 seconds.
+const MAX_ABSENCE = 10000;
+
 function createPlayback(timeline) {
-  const { duration, tracks, score } = timeline;
+  const { duration, tracks } = timeline;
+  const listOf = (name) => timeline[name] || [];
+  const goals = findCelebrations(listOf('goals'), listOf('cuts'), listOf('countdown'), listOf('phases'));
+  const hasStats = listOf('stats').length > 0;
+
+  const players = listOf('players').map(({ team }, player) => {
+    const own = (list) => list.filter((entry) => entry.player === player);
+    return {
+      player,
+      team,
+      tracks: own(tracks).sort((a, b) => a.t[0] - b.t[0]),
+      boost: own(listOf('boost')),
+      stats: own(listOf('stats')),
+    };
+  });
+
+  const demos = listOf('demos').map((demo) => {
+    const track = lastAt(players[demo.victim].tracks, demo.t, (track) => track.t[0]);
+    return { ...demo, position: track && poseAt(track, Math.min(demo.t, track.end)).position };
+  });
 
   function isVisible(track, time) {
     return time >= track.t[0] && (time < track.end || (time === track.end && track.end === duration));
   }
 
+  // playerAt returns null for someone who has not joined yet or has left.
+  function playerAt({ player, team, tracks, boost, stats }, time) {
+    const track = lastAt(tracks, time, (track) => track.t[0]);
+    if (!track || time > track.end + MAX_ABSENCE) return null;
+    const driving = tracks.some((track) => isVisible(track, time));
+    return {
+      player,
+      team: track.team === null ? team : track.team,
+      driving,
+      boost: driving ? boostAt(boost, time) : null,
+      stats: hasStats ? lastAt(stats, time) || NO_STATS : null,
+    };
+  }
+
   function stateAt(time) {
     time = Math.max(0, Math.min(duration, time));
-    const state = { time, score: lastAt(score, time), cars: [], balls: [] };
+    const goal = lastAt(goals, time);
+    const state = {
+      time,
+      score: lastAt(listOf('score'), time),
+      clock: lastAt(listOf('clock'), time),
+      countdown: countdownAt(listOf('countdown'), time),
+      goal: goal && time < goal.until ? goal : null,
+      demos: demos.filter((demo) => demo.t <= time && time < demo.t + DEMO_TIME).slice(-MAX_DEMOS),
+      players: players.map((player) => playerAt(player, time)).filter((player) => player !== null),
+      cars: [],
+      balls: [],
+    };
     for (const track of tracks) {
       if (!isVisible(track, time)) continue;
       const pose = poseAt(track, time);
@@ -35,12 +94,50 @@ function createPlayback(timeline) {
     return state;
   }
 
-  return { duration, stateAt };
+  return { duration, goals, stateAt };
 }
 
-// lastAt returns the entry that holds at a time from a list of changes.
-function lastAt(changes, time) {
+const NO_STATS = { score: 0, goals: 0, assists: 0, saves: 0, shots: 0 };
+
+// findCelebrations adds to each goal until when to show it, and the time of the
+// kickoff that a viewer can skip to, if there is one.
+function findCelebrations(goals, cuts, countdown, phases) {
+  const kickoffs = [
+    ...cuts,
+    ...countdown.filter(({ number }) => number > 0),
+    ...phases.filter(({ name }) => name === 'Countdown'),
+  ].map(({ t }) => t).sort((a, b) => a - b);
+  return goals.map((goal, i) => {
+    const next = i + 1 < goals.length ? goals[i + 1].t : Infinity;
+    const kickoff = kickoffs.find((t) => t >= goal.t + MIN_CELEBRATION);
+    const celebrated = kickoff !== undefined && kickoff <= Math.min(next, goal.t + MAX_CELEBRATION) &&
+      !cuts.some(({ t }) => t >= goal.t && t < kickoff);
+    return { ...goal, kickoff: celebrated ? kickoff : null, until: celebrated ? kickoff : Math.min(next, goal.t + GOAL_TIME) };
+  });
+}
+
+// countdownAt returns the number before a kickoff, 0 when it starts, or null.
+function countdownAt(countdown, time) {
+  const entry = lastAt(countdown, time);
+  if (!entry || time >= entry.t + (entry.number > 0 ? 1.5 * GO_TIME : GO_TIME)) return null;
+  return entry.number;
+}
+
+// boostAt returns null if the amount is not known. While boosting, it changes
+// gradually to the next amount.
+function boostAt(changes, time) {
   const index = lastIndex(changes.length, (i) => changes[i].t <= time);
+  if (index < 0) return null;
+  const { t, amount, active } = changes[index];
+  const next = changes[index + 1];
+  if (!active || !next) return amount;
+  return amount + ((next.amount - amount) * (time - t)) / (next.t - t);
+}
+
+// lastAt returns the entry that holds at a time from a list of changes, or null
+// before the first one.
+function lastAt(changes, time, timeOf = (change) => change.t) {
+  const index = lastIndex(changes.length, (i) => timeOf(changes[i]) <= time);
   return index < 0 ? null : changes[index];
 }
 
@@ -151,4 +248,4 @@ function slerp(from, to, s) {
   return mixed.map((value) => value / size);
 }
 
-if (typeof module !== 'undefined') module.exports = { createPlayback, isJump, poseAt };
+if (typeof module !== 'undefined') module.exports = { createPlayback, isJump, lastAt, poseAt };

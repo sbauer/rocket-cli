@@ -16,8 +16,17 @@ replace the replay itself.
 - Cars are drawn about 2.4 times their real size and the ball 1.3 times, because
   they would be hard to see otherwise. Their positions are not changed.
 - Higher objects are larger, and their shadows are further away.
+- The clock is the game clock, which counts up in overtime.
+- Beside the field, or below it in a narrow window, are the players of each team
+  with their boost and their stats so far. Players without a car are dimmed, and
+  leave the list after 10 seconds.
+- Goals show who scored. The recorded celebration plays unless you skip to the
+  kickoff.
+- Demolitions show who hit whom, and a ring where it happened.
 - The page has play and pause, a scrubber, and speeds from 0.25x to 4x. It
   starts playing on load unless the system asks for reduced motion.
+- Flags above the scrubber mark the goals. Selecting one shows the last 6 seconds
+  before that goal.
 
 ## How movement is filled in
 
@@ -38,5 +47,10 @@ page draws a smooth curve through all of them.
 
 - Hoops, Dropshot and other arenas with another shape show the lines of the
   standard field, with a notice.
+- Some replays, mostly old ones, have no boost amounts, stats or countdown. The
+  page leaves those out.
+- Boost amounts are estimates while a car is boosting, because the game only
+  sends the amount when it stops.
+- Demolitions are missing if the replay does not say who the attacker was.
 - As with `frames`, a replay with unsupported network data is an error, and no
   page is written. So is a replay without movement.

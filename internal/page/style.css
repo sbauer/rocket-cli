@@ -7,7 +7,10 @@
   --rail: #a9b6bd;
   --blue: #1f5fd0;
   --orange: #c24e00;
+  --blue-mark: #2a6fe8;
+  --orange-mark: #f5761a;
   --chrome: 8.5rem; /* The height of everything but the field. */
+  --players: 15rem;
   font-family: "Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
 }
 
@@ -18,6 +21,7 @@
     --ink: #eef3f5;
     --quiet: #b3c1c9;
     --rail: #526672;
+    --blue-mark: #6b9ff5;
   }
 }
 
@@ -38,19 +42,20 @@ body {
   min-height: 100vh;
   display: grid;
   place-content: center;
-  grid-template-columns: min(100%, (100vh - var(--chrome)) * var(--aspect, 1.4));
+  grid-template-columns: var(--players) min(100% - 2 * var(--players), (100vh - var(--chrome)) * var(--aspect, 1.4)) var(--players);
   background: var(--surround);
   color: var(--ink);
 }
 
-/* The two halves meet above the halfway line. */
+/* The clock is above the halfway line. */
 .score {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-column: 1 / -1;
+  display: flex;
   color: #fff;
 }
 
 .side {
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -76,12 +81,199 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.clock {
+  display: grid;
+  place-content: center;
+  width: 8rem;
+  background: #14212b;
+  font-size: 2.25rem;
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#overtime {
+  font-size: 1rem;
+}
+
+/* The lists scroll if they do not fit beside the field. */
+.players {
+  contain: size;
+  overflow: auto;
+  background: var(--panel);
+}
+
+.players table {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.players td,
+.players th {
+  padding: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.players thead th {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.players tbody::before {
+  content: "";
+  display: block;
+  height: 0.875rem;
+}
+
+.players .name {
+  overflow: hidden;
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.players .amount {
+  font-size: 1.125rem;
+  text-align: right;
+}
+
+.players .stats td {
+  font-size: 1.125rem;
+}
+
+.players .away {
+  opacity: 0.5;
+}
+
+.meter {
+  height: 0.5rem;
+  margin: 0.125rem 0 0.25rem;
+  background: linear-gradient(to right, var(--mark) var(--amount, 0%), var(--rail) var(--amount, 0%));
+}
+
+.blue {
+  --mark: var(--blue-mark);
+}
+
+.orange {
+  --mark: var(--orange-mark);
+}
+
+.stage {
+  position: relative;
+}
+
 #field {
   display: block;
   width: 100%;
 }
 
+.countdown {
+  position: absolute;
+  top: 14%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  color: #fff;
+  font-size: 6rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  pointer-events: none;
+}
+
+.demos {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  gap: 0.25rem;
+  justify-items: end;
+  pointer-events: none;
+}
+
+.demos p {
+  margin: 0;
+  padding: 0.25rem 0.625rem;
+  background: #14212b;
+  color: #fff;
+}
+
+.demos .blue {
+  color: #8fb8ff;
+}
+
+.demos .orange {
+  color: #ffac70;
+}
+
+/* A strip along the bottom of the field, where the wall is. */
+.goal {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  display: flex;
+  max-width: calc(100% - 1.5rem);
+  transform: translateX(-50%);
+  background: #14212b;
+  color: #fff;
+  font-size: 1.75rem;
+  line-height: 3.25rem;
+  white-space: nowrap;
+  animation: reveal 0.3s ease-out;
+}
+
+.goal strong {
+  padding: 0 1rem;
+  background: var(--blue);
+}
+
+.goal.orange strong {
+  background: var(--orange);
+}
+
+#scorer {
+  overflow: hidden;
+  padding: 0 1rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+#skip {
+  padding: 0 1rem;
+  border: 0;
+  background: #fff;
+  color: #14212b;
+  font: inherit;
+  font-size: 1.125rem;
+  cursor: pointer;
+}
+
+@keyframes reveal {
+  from {
+    clip-path: inset(0 50%);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal {
+    animation: none;
+  }
+}
+
 .notice {
+  grid-column: 1 / -1;
   height: 2.5rem;
   margin: 0;
   overflow: hidden;
@@ -91,6 +283,7 @@ body {
 }
 
 .controls {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 0.875rem;
@@ -101,8 +294,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.controls :focus-visible {
-  outline: 3px solid var(--blue);
+:focus-visible {
+  outline: 3px solid var(--blue-mark);
   outline-offset: 3px;
 }
 
@@ -137,9 +330,36 @@ body {
   color: var(--quiet);
 }
 
-#scrubber {
+.position {
+  position: relative;
   flex: 1;
   min-width: 0;
+}
+
+/* The middle of the thumb never gets closer to the ends than its radius. */
+.markers {
+  position: absolute;
+  top: -0.25rem;
+  left: 0.5625rem;
+  right: 0.5625rem;
+}
+
+/* A flag with its pole at the time of the goal. */
+.marker {
+  position: absolute;
+  left: calc(100% * var(--at));
+  width: 1.125rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--mark), var(--mark)) no-repeat 0 0 / 0.875rem 0.625rem,
+    linear-gradient(var(--ink), var(--ink)) no-repeat 0 0 / 2px 100%;
+  cursor: pointer;
+}
+
+#scrubber {
+  display: block;
+  width: 100%;
   height: 2.75rem;
   margin: 0;
   background: none;
@@ -183,4 +403,65 @@ body {
   background: var(--panel);
   color: inherit;
   font: inherit;
+}
+
+body.bare {
+  grid-template-columns: min(100%, (100vh - var(--chrome)) * var(--aspect, 1.4));
+}
+
+.bare .players {
+  display: none;
+}
+
+/* Without room beside the field, the lists go below it. */
+@media (max-width: 64rem) {
+  body:not(.bare) {
+    grid-template-columns: repeat(2, min(50%, (100vh - var(--chrome)) * var(--aspect, 1.4) / 2));
+    align-content: start;
+  }
+
+  .stage {
+    grid-column: 1 / -1;
+  }
+
+  .players {
+    order: 1;
+    contain: none;
+  }
+}
+
+@media (max-width: 36rem) {
+  .side {
+    padding: 0 0.625rem;
+    font-size: 1.125rem;
+  }
+
+  .clock {
+    width: 6rem;
+    font-size: 1.75rem;
+  }
+
+  .countdown {
+    font-size: 3.5rem;
+  }
+
+  .goal {
+    bottom: 0.25rem;
+    font-size: 1.125rem;
+    line-height: 2.25rem;
+  }
+
+  .goal strong,
+  #scorer,
+  #skip {
+    padding: 0 0.625rem;
+  }
+
+  #skip {
+    font-size: 1rem;
+  }
+
+  .players {
+    grid-column: 1 / -1;
+  }
 }
