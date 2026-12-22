@@ -6,7 +6,8 @@
 const STAT_NAMES = ['score', 'goals', 'assists', 'saves', 'shots'];
 const TEAM_NAMES = ['Blue', 'Orange'];
 
-// Goal markers go back this far, to show how the goal came about.
+// Goal markers go back this far, but not past a kickoff, to show how the goal
+// came about.
 const LEAD_UP = 6000;
 
 function createBroadcast(timeline, playback, seek) {
@@ -108,6 +109,7 @@ function createBroadcast(timeline, playback, seek) {
   }
 
   function showDemos(demos, shown) {
+    if (demos.length === calls.size && demos.every((demo) => calls.has(demo))) return;
     const teamOf = (player) => (shown.find((other) => other.player === player) || players[player]).team;
     for (const [demo, call] of calls) {
       if (demos.includes(demo)) continue;
@@ -115,12 +117,13 @@ function createBroadcast(timeline, playback, seek) {
       calls.delete(demo);
     }
     for (const demo of demos) {
-      if (calls.has(demo)) continue;
-      const call = create('p', '');
-      const name = (player) => create('b', teamName(teamOf(player)), players[player].name);
-      call.append(name(demo.attacker), ' demolished ', name(demo.victim));
-      calls.set(demo, call);
-      element('demos').append(call);
+      if (!calls.has(demo)) {
+        const call = create('p', '');
+        const name = (player) => create('b', teamName(teamOf(player)), players[player].name);
+        call.append(name(demo.attacker), ' demolished ', name(demo.victim));
+        calls.set(demo, call);
+      }
+      element('demos').append(calls.get(demo)); // This moves earlier ones, to keep the order.
     }
   }
 
@@ -132,8 +135,8 @@ function createBroadcast(timeline, playback, seek) {
     const team = TEAM_NAMES[scored.team];
     marker.title = scored.name ? `${scored.name} scores for ${team.toLowerCase()} at ${time}` : `${team} scores at ${time}`;
     marker.setAttribute('aria-label', marker.title);
-    const previous = i > 0 ? playback.goals[i - 1].until : 0;
-    marker.addEventListener('click', () => seek(Math.max(Math.min(previous, scored.t), scored.t - LEAD_UP)));
+    const kickoff = (i > 0 && playback.goals[i - 1].kickoff) || 0;
+    marker.addEventListener('click', () => seek(Math.max(kickoff, scored.t - LEAD_UP)));
     element('markers').append(marker);
   });
   element('skip').addEventListener('click', () => {

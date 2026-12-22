@@ -129,6 +129,13 @@ test('goals can be skipped and replayed', () => {
   assert.deepEqual(sought, [13000, 4000, 13000, 44000], 'the kickoff, then the times before each goal');
 });
 
+test('goals in a row are replayed with their lead-up', () => {
+  const goal = (t) => ({ t, team: 0, name: 'A' });
+  const { get, sought } = setup({ goals: [goal(2000), goal(10000), goal(11000), goal(20000)], cuts: [{ t: 5000 }, { t: 12000 }] });
+  get('markers').children.forEach((marker) => marker.click());
+  assert.deepEqual(sought, [0, 5000, 5000, 14000], 'only a kickoff limits how far back they go');
+});
+
 test('demolitions name both players', () => {
   const { get, show } = setup({
     players: [{ name: 'A', team: 0 }, { name: '<i>B', team: 1 }], tracks: [driving(0, 0), driving(1, 1)],
@@ -139,5 +146,8 @@ test('demolitions name both players', () => {
     return get('demos').children.map((call) => call.textContent);
   };
   assert.deepEqual([0, 1000, 3000, 5000, 7000].map((time) => shown(time).length), [0, 1, 2, 1, 0]);
-  assert.deepEqual(shown(3000), ['A demolished <i>B', '<i>B demolished A']);
+  const both = ['A demolished <i>B', '<i>B demolished A'];
+  assert.deepEqual(shown(3000), both);
+  assert.equal(shown(5000).length, 1);
+  assert.deepEqual(shown(3000), both, 'seeking back keeps the order');
 });
