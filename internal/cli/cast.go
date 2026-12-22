@@ -114,11 +114,37 @@ func writeVideo(w io.Writer, match *timeline.Timeline, quality string, stderr io
 			defer fmt.Fprint(stderr, "\r\x1b[K")
 		}
 	}
-	err := video.Write(ctx, w, match, quality, progress)
+	err := video.Write(ctx, interruptibleWriter{ctx, w}, match, quality, progress)
 	if ctx.Err() != nil {
 		return errors.New("interrupted")
 	}
 	return err
+}
+
+// An interruptibleWriter does not wait for a write once its context is done, for
+// example to a pipe that nobody reads. That write can still go on, so nothing
+// may be written afterwards.
+type interruptibleWriter struct {
+	ctx context.Context
+	w   io.Writer
+}
+
+func (i interruptibleWriter) Write(data []byte) (int, error) {
+	type result struct {
+		n   int
+		err error
+	}
+	written := make(chan result, 1)
+	go func() {
+		n, err := i.w.Write(data)
+		written <- result{n, err}
+	}()
+	select {
+	case r := <-written:
+		return r.n, r.err
+	case <-i.ctx.Done():
+		return 0, i.ctx.Err()
+	}
 }
 
 // stopSignals returns the signals that end the program, so that the browser can

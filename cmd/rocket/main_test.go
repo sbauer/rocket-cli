@@ -229,7 +229,7 @@ func TestCLIIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("video for a closed pipe", func(t *testing.T) {
+	t.Run("video for a pipe that is not read", func(t *testing.T) {
 		if _, err := os.Stat("/dev/stdout"); err != nil {
 			t.Skip(err)
 		}
@@ -237,33 +237,48 @@ func TestCLIIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reader, writer, err := os.Pipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer reader.Close()
-		temporary := t.TempDir()
-		var stderr bytes.Buffer
-		cmd := exec.Command(binary, "cast", "--format", "mp4", "-o", "/dev/stdout", fixture)
-		cmd.Env = append(os.Environ(), "ROCKET_BROWSER="+browser, browserVariable+"=1", "TMPDIR="+temporary)
-		cmd.Stdout, cmd.Stderr = writer, &stderr
-		err = cmd.Start()
-		writer.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer time.AfterFunc(30*time.Second, func() { cmd.Process.Kill() }).Stop()
-		start := make([]byte, 8)
-		if _, err := io.ReadFull(reader, start); err != nil || string(start[4:]) != "ftyp" {
-			t.Errorf("got %q (%v)", start, err)
-		}
-		reader.Close()
-		cmd.Wait()
-		if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), "broken pipe") {
-			t.Errorf("exit %d: %s", code, &stderr)
-		}
-		if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
-			t.Errorf("left temporary files %v (%v)", left, err)
+		for _, tt := range []struct {
+			name, message string
+			stop          func(*os.Process, *os.File) error
+		}{
+			{"closed", "broken pipe", func(_ *os.Process, reader *os.File) error { return reader.Close() }},
+			{"full", "interrupted", func(process *os.Process, _ *os.File) error {
+				time.Sleep(200 * time.Millisecond) // Until it is full.
+				return process.Signal(syscall.SIGTERM)
+			}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				reader, writer, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reader.Close()
+				temporary := t.TempDir()
+				var stderr bytes.Buffer
+				cmd := exec.Command(binary, "cast", "--format", "mp4", "-o", "/dev/stdout", fixture)
+				cmd.Env = append(os.Environ(), "ROCKET_BROWSER="+browser, browserVariable+"=1", "TMPDIR="+temporary)
+				cmd.Stdout, cmd.Stderr = writer, &stderr
+				err = cmd.Start()
+				writer.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+				start := make([]byte, 8)
+				if _, err := io.ReadFull(reader, start); err != nil || string(start[4:]) != "ftyp" {
+					t.Errorf("got %q (%v)", start, err)
+				}
+				if err := tt.stop(cmd.Process, reader); err != nil {
+					t.Error(err)
+				}
+				cmd.Wait() // The reader of a full pipe is still open.
+				if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), tt.message) {
+					t.Errorf("exit %d: %s", code, &stderr)
+				}
+				if left, err := os.ReadDir(temporary); err != nil || len(left) != 0 {
+					t.Errorf("left temporary files %v (%v)", left, err)
+				}
+			})
 		}
 	})
 
