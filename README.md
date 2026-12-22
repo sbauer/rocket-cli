@@ -90,6 +90,8 @@ broadcast, with the cars, ball, clock, score, goals, demolitions, boost and play
 stats. It opens straight from disk and needs no network access.
 See [match pages](docs/cast.md).
 
+![A match page: cars and ball from above, with the score, clock, boost and stats](docs/cast.png)
+
 See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
 [gameplay exports](docs/gameplay.md) for schemas, limits, and examples.
 

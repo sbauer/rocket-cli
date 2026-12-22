@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createPlayback, poseAt } = require('./playback.js');
-const { hasStandardField, viewSize } = require('./field.js');
+const { STANDARD_FIELD, fieldOf, viewSize } = require('./field.js');
 const { axes, hull } = require('./renderer.js');
 
 const SCALE = 1000;
@@ -220,13 +220,16 @@ test('hull keeps only the outline', () => {
 });
 
 test('the view covers the whole field', () => {
-  assert.ok(hasStandardField('EuroStadium_Night_P'));
-  for (const map of ['HoopsStadium_P', 'ShatterShot_P', 'ThrowbackStadium_P', 'Labs_Octagon_P', 'NeoTokyo_P', 'Wasteland_Night_P', '']) {
-    assert.ok(!hasStandardField(map), map);
+  assert.equal(fieldOf('EuroStadium_Night_P'), STANDARD_FIELD);
+  for (const map of ['HoopsStadium_P', 'hoopsStreet_p']) assert.ok(fieldOf(map).rim, map);
+  for (const map of ['ShatterShot_P', 'ThrowbackStadium_P', 'Labs_Octagon_P', 'NeoTokyo_P', 'Wasteland_Night_P', '']) {
+    assert.equal(fieldOf(map), null, map);
   }
   const far = [track(0, [[0, [-9000, 20000, 0], [0, 0, 0]]])];
   const standard = viewSize(match(far));
   assert.ok(standard.x > 4096 && standard.x < 5000 && standard.y > 6000 && standard.y < 7000);
+  const hoops = viewSize(match(far, { map: 'HoopsStadium_P' }));
+  assert.ok(hoops.x > 2966 && hoops.x < standard.x && hoops.y > 3581 && hoops.y < standard.y);
   const other = viewSize(match(far, { map: 'KO_Quadron_P' }));
   assert.ok(other.x > 9000 && other.y > 20000);
 });
