@@ -55,7 +55,7 @@ a dash.
 | Command | Output | Network decoding |
 | --- | --- | --- |
 | `summary` | Readable match/player/goal tables, or JSON | Off |
-| `cast` | Web page that plays the match | On |
+| `cast` | Web page that plays the match, or a video of it | On |
 | `replays list` | Readable replay-library table | Off |
 | `query` | Read-only SQL results as table, JSON, or CSV | Off unless requested |
 | `frames` | JSON with ordered actor events and attribute updates | On |
@@ -67,6 +67,7 @@ rocket summary "/path/to/My Match.replay"
 rocket summary --format json match.replay > summary.json
 rocket cast match.replay
 rocket cast -o final.html latest
+rocket cast --format mp4 match.replay
 rocket query --sql "SELECT name, goals FROM players ORDER BY goals DESC" match.replay
 rocket query --decode-network --format csv --sql "SELECT frame, x, y, z FROM positions WHERE kind = 'ball'" match.replay > ball.csv
 rocket frames match.replay > frames.json
@@ -91,7 +92,8 @@ retain their original strings without an assumed timezone.
 
 `cast` writes one HTML file that plays the match from above or in 3D, like a sports
 broadcast, with the cars, ball, clock, score, goals, demolitions, boost and player
-stats. It opens straight from disk and needs no network access.
+stats. It opens straight from disk and needs no network access. With
+`--format mp4` it writes a video instead, using an installed browser.
 See [match pages](docs/cast.md).
 
 ![A match page: cars and ball from above, with the score, clock, boost and stats](docs/cast.png)
@@ -104,7 +106,9 @@ See [SQL queries](docs/query.md), [summary JSON](docs/json.md), and
 | Option | Commands | Default | Meaning |
 | --- | --- | --- | --- |
 | `--format text\|json` | `summary` | `text` | Choose readable or JSON output |
-| `-o file` | `cast` | Replay name with `.html`, in the current directory | Choose the page to write |
+| `--format html\|mp4` | `cast` | `html` | Write a web page or a [video](docs/cast.md#videos) |
+| `--quality low\|medium\|high\|ultra` | `cast` | `high` | Choose the size and quality of a video |
+| `-o file` | `cast` | Replay name with `.html` or `.mp4`, in the current directory | Choose the file to write |
 | `--dir directory` | `summary`, `cast`, `replays list` | Auto-detect | Override the replay library |
 | `--format table\|json\|csv` | `query` | `table` | Choose the query result format |
 | `--sql <statement>` | `query` | Required | One read-only SQL query |
