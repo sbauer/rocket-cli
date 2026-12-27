@@ -26,6 +26,7 @@ type libraryReplay struct {
 type replayMetadata struct {
 	name       *string // Nil when the replay has no saved name.
 	properties map[string]*rocket.Property
+	keyframes  []*rocket.Keyframe
 	match      rocket.MatchData
 }
 
@@ -139,7 +140,7 @@ func libraryMetadata(file libraryReplay, crc parsers.CRCValidationMode) (replayM
 	if err != nil {
 		return replayMetadata{}, err
 	}
-	metadata := replayMetadata{properties: replay.Properties}
+	metadata := replayMetadata{properties: replay.Properties, keyframes: replay.Keyframes}
 	if property := replay.Properties["ReplayName"]; property != nil {
 		if value, ok := property.Value.(string); ok {
 			metadata.name = &value

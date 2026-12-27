@@ -54,15 +54,40 @@ table.
       "date": "2026-12-20 21-14-00",
       "map": "street_p",
       "match_type": "Online",
+      "team_size": 1,
+      "length_seconds": 372,
       "blue_score": 2,
       "blue_score_derived": false,
       "orange_score": 1,
-      "orange_score_derived": false
+      "orange_score_derived": false,
+      "winner": 0,
+      "winner_derived": true,
+      "forfeit": null,
+      "saved_by": "Player 1",
+      "saved_by_team": 0,
+      "saved_by_team_derived": true,
+      "players": [
+        {
+          "name": "Player 1",
+          "team": 0,
+          "score": 320,
+          "goals": 2,
+          "assists": 0,
+          "saves": 1,
+          "shots": 4,
+          "is_bot": false,
+          "platform": "OnlinePlatform_Steam",
+          "online_id": "1234567890",
+          "epic_account_id": null
+        }
+      ]
     }
   ]
 }
 ```
 
+- New fields can be added without a new `schema_version`, so ignore the ones you
+  do not know.
 - `directory` is the absolute path of the library. `replays` is always an
   array, and is empty for an empty library.
 - `position` is the 1-based position that `summary` and `cast` accept. The order
@@ -75,16 +100,29 @@ table.
 - `status` is `ok` or `unreadable`. `error` is the reason for an unreadable
   replay, and `null` otherwise.
 - `name` is the saved `ReplayName`. `date` is the recorded string; no timezone
-  is assumed. `name`, `date`, `map`, `match_type`, `blue_score`, and
-  `orange_score` are `null` when the replay does not record them, distinct from
-  a recorded empty string or zero. The exception is a score that go-rocket can
-  infer.
+  is assumed. `name`, `date`, `map`, `match_type`, `team_size`, `blue_score`,
+  `orange_score`, `forfeit`, and `saved_by` are `null` when the replay does not
+  record them, distinct from a recorded empty string, zero, or false. The
+  exception is a score that go-rocket can infer.
 - `blue_score_derived` and `orange_score_derived` are `true` for a score that
   go-rocket inferred, either from the goals or, when no goals are recorded, as
   `0` because only the other team has a score above zero.
+- `length_seconds` is about how long the match took, in whole seconds. It is an
+  estimate from the keyframes, and includes the parts that the recording skips,
+  such as goal replays. `rocket cast` leaves those out, so it plays for less
+  time. It is `null` if the replay has no frames or not enough information.
+- `winner` is `0` for Blue, `1` for Orange, and `null` if no team won or the
+  winner is unknown. `summary` instead gives the recorded value, which can be
+  `-1`. `winner_derived` is `true` if go-rocket inferred it from the scores.
+- `saved_by` is the name of the player who saved the replay, and
+  `saved_by_team` is that player's team. `saved_by_team_derived` is `true` if the
+  replay does not record the team and it comes from the only player in `players`
+  with that name. If neither gives a team, it is `null`.
+- `players` has the same fields as in the [summary](#summary-json). It is empty
+  when the replay does not record any players.
 
 An unreadable replay stays in the list at its position. Its metadata fields are
-`null` and its `_derived` fields are `false`. The exit status is still 0. If the
+`null`, its `_derived` fields are `false`, and `players` is empty. The exit status is still 0. If the
 directory cannot be found or read, the command exits 1 and emits no JSON.
 
 Strings hold the recorded text, with control characters as JSON requires them
