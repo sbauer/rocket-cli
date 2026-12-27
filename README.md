@@ -158,7 +158,10 @@ Subdirectories are not scanned.
 `replays list --format json` writes the same replays in the same order as one
 versioned JSON object, with full paths and modification times in UTC. It also
 has the players and their statistics, winner, team size, match length, forfeit,
-and the player who saved the replay. Missing metadata is `null`, and an unreadable replay stays in the list with the reason.
+and the player who saved the replay. The embedded `replay_id` stays the same
+when a replay is renamed or moved. Missing scalar metadata and empty IDs
+are `null`. An unreadable replay stays in the list with a `null` ID and the
+reason.
 See [library JSON](docs/json.md#library-json).
 
 `summary` and `cast` accept `latest`, a position such as `3`, or an exact filename,

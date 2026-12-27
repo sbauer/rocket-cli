@@ -50,6 +50,7 @@ table.
       "modified": "2026-12-20T21:14:00Z",
       "status": "ok",
       "error": null,
+      "replay_id": "6796016C49C6091B582FE19D569E693D",
       "name": null,
       "date": "2026-12-20 21-14-00",
       "map": "street_p",
@@ -99,6 +100,10 @@ table.
   `null` if the file could not be inspected, for example a broken symlink.
 - `status` is `ok` or `unreadable`. `error` is the reason for an unreadable
   replay, and `null` otherwise.
+- `replay_id` is Rocket League's embedded replay `Id` as a string. It
+  identifies the recording, not the match or a player, and does not change
+  when the file is renamed or moved. It is `null` if the ID is missing or
+  empty, or if the replay is unreadable. No substitute ID is generated.
 - `name` is the saved `ReplayName`. `date` is the recorded string; no timezone
   is assumed. `name`, `date`, `map`, `match_type`, `team_size`, `blue_score`,
   `orange_score`, `forfeit`, and `saved_by` are `null` when the replay does not
