@@ -251,3 +251,8 @@ The script also requires `tar`, `gzip`, `zip`, and `shasum`. Artifacts are
 written to `dist/`. Reproducibility assumes the same source, version, pinned Go
 toolchain, and archive tools. Keep CI's current-version target and the release
 toolchain aligned when updating Go.
+
+## License
+
+[MIT](LICENSE). The replay fixtures in `internal/cli/testdata` have their own
+[license](internal/cli/testdata/LICENSE.txt).
