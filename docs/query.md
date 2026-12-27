@@ -32,7 +32,8 @@ flags identify values inferred by go-rocket rather than recorded directly.
 (`team = 1`). Team scores and winners may be `NULL` when unknown. Player
 statistics are `NULL` when absent, not zero. Player IDs are text; in
 particular, `online_id` is a decimal string so the full unsigned 64-bit range
-is preserved. Replay dates retain their original text and have no inferred
+is preserved. `epic_account_id` is `NULL` when the recorded ID is empty. Replay
+dates retain their original text and have no inferred
 timezone.
 
 `positions` requires `--decode-network`: querying it without that option is an

@@ -70,6 +70,40 @@ func TestQueryFixture(t *testing.T) {
 	}
 }
 
+func TestQueryHighlightPropertyNames(t *testing.T) {
+	highlights := func(frame int32) *rocket.Property {
+		return &rocket.Property{Type: "ArrayProperty", Groups: []*rocket.PropertyGroup{{Properties: map[string]*rocket.Property{
+			"frame": {Value: frame}, "CarName": {Value: "car"}, "BallName": {Value: "ball"},
+			"GoalActorName": {Value: "goal"},
+		}}}}
+	}
+	tests := []struct {
+		name       string
+		properties map[string]*rocket.Property
+		want       [][]any
+	}{
+		{"HighLights", map[string]*rocket.Property{"HighLights": highlights(19)}, [][]any{{int64(19), "goal"}}},
+		{"Highlights", map[string]*rocket.Property{"Highlights": highlights(23)}, [][]any{{int64(23), "goal"}}},
+		{"both", map[string]*rocket.Property{"HighLights": highlights(19), "Highlights": highlights(23)}, [][]any{{int64(19), "goal"}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			replay := &rocket.Replay{Properties: test.properties}
+			match, err := replay.MatchData()
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := runQuery(replay, match, nil, false, "SELECT frame, goal_actor FROM highlights")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(result.Rows, test.want) {
+				t.Fatalf("rows %#v, want %#v", result.Rows, test.want)
+			}
+		})
+	}
+}
+
 func TestQueryTypedReplayValues(t *testing.T) {
 	replay := &rocket.Replay{Properties: map[string]*rocket.Property{
 		"MapName": {Value: "Stadium"},

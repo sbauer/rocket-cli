@@ -24,8 +24,9 @@ unavailable. Team indices 0 and 1 represent Blue and Orange. Derived results
 come from go-rocket and are explicitly flagged.
 
 `online_id` is a decimal **string**, preserving unsigned 64-bit identifiers in
-clients such as JavaScript. `epic_account_id` is also a string. Replay dates
-remain the original string; no timezone is assumed.
+clients such as JavaScript. `epic_account_id` is also a string, and
+`null` when the recorded ID is empty. Replay dates remain the original string;
+no timezone is assumed.
 
 Raw network bytes and untyped property maps are intentionally not part of this
 summary contract. Parse/data/encoding failures exit 1, usage errors exit 2,
@@ -76,9 +77,11 @@ table.
 - `name` is the saved `ReplayName`. `date` is the recorded string; no timezone
   is assumed. `name`, `date`, `map`, `match_type`, `blue_score`, and
   `orange_score` are `null` when the replay does not record them, distinct from
-  a recorded empty string or zero.
+  a recorded empty string or zero. The exception is a score that go-rocket can
+  infer.
 - `blue_score_derived` and `orange_score_derived` are `true` for a score that
-  go-rocket inferred from the goals.
+  go-rocket inferred, either from the goals or, when no goals are recorded, as
+  `0` because only the other team has a score above zero.
 
 An unreadable replay stays in the list at its position. Its metadata fields are
 `null` and its `_derived` fields are `false`. The exit status is still 0. If the

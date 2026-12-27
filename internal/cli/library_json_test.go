@@ -117,7 +117,16 @@ func TestLibraryJSONMetadata(t *testing.T) {
 			properties: map[string]*rocket.Property{
 				"Team1Score": property(int32(3)),
 			},
-			want: libraryReplayJSON{OrangeScore: pointer(int32(3))},
+			want: libraryReplayJSON{
+				BlueScore: pointer(int32(0)), BlueScoreDerived: true, OrangeScore: pointer(int32(3)),
+			},
+		},
+		{
+			name: "one score of zero",
+			properties: map[string]*rocket.Property{
+				"Team1Score": property(int32(0)),
+			},
+			want: libraryReplayJSON{OrangeScore: pointer(int32(0))},
 		},
 		{
 			name: "zero and empty values",
