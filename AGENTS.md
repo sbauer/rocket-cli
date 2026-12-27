@@ -35,6 +35,7 @@ Repository-specific guidelines for working on `rocket-cli`.
 
 ## Pull Request & Merge Workflow
 
+- **Claim an issue as you begin it.** First check its comments, the open pull requests and recent branches, so that your work doesn't overlap with someone else's. Then comment on the issue that you are working on it, and name your branch. If it is already claimed, don't start another version.
 - Open pull requests against `main` from focused topic branches and link the relevant issue (`Fixes #<n>`).
 - **Screenshots for UX/output changes:** Include screenshots in the PR description body whenever a change affects the visual output or user experience of a tool (such as formatted terminal output or generated HTML pages).
 - **Auto-merge after two clean reviews:** Applies **only** to non-draft PRs opened by the repository owner (`sbauer`) from a branch in this repository (never fork PRs or PRs from external authors, which require explicit maintainer approval). You may automatically squash-merge once **all** of the following are true for a captured `<verified-sha>`:
