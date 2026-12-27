@@ -284,6 +284,7 @@ func TestLengthSeconds(t *testing.T) {
 		{name: "no frame rate", frames: pointer(int32(300))},
 		{name: "frame rate of zero", frames: pointer(int32(300)), fps: pointer(float32(0))},
 		{name: "frame rate is not a number", frames: pointer(int32(300)), fps: &nan},
+		{name: "frame rate is infinite", frames: pointer(int32(300)), fps: &inf},
 		{name: "too long", frames: pointer(int32(math.MaxInt32)), fps: pointer(float32(1e-9))},
 		{name: "no keyframes", frames: pointer(int32(300)), fps: pointer(float32(30)), want: pointer(10)},
 		{
@@ -298,6 +299,10 @@ func TestLengthSeconds(t *testing.T) {
 		{
 			name: "keyframe after the last frame", frames: pointer(int32(30)), fps: pointer(float32(30)), want: pointer(12),
 			keyframes: keyframes(rocket.Keyframe{Time: 3}, rocket.Keyframe{Time: 15, Frame: 300}),
+		},
+		{
+			name: "keyframe before the first frame", frames: pointer(int32(248)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Time: 90, Frame: math.MinInt32}),
 		},
 		{
 			name: "keyframes go back", frames: pointer(int32(300)), fps: pointer(float32(30)),

@@ -175,18 +175,22 @@ func newLibraryReplayJSON(position int, file libraryReplay, metadata replayMetad
 // replays. The keyframes have real times, but the last one can be 10 seconds
 // before the end.
 func lengthSeconds(keyframes []*rocket.Keyframe, match rocket.MatchData) *int {
-	if match.NumFrames == nil || *match.NumFrames <= 0 || match.RecordFPS == nil || !(*match.RecordFPS > 0) {
+	// Damaged replays can have any value, including NaN and infinity.
+	if match.NumFrames == nil || *match.NumFrames <= 0 ||
+		match.RecordFPS == nil || !(*match.RecordFPS > 0 && *match.RecordFPS <= math.MaxFloat32) {
 		return nil
 	}
 	var seconds float64
 	frames := float64(*match.NumFrames)
 	if len(keyframes) > 0 {
 		first, last := keyframes[0], keyframes[len(keyframes)-1]
+		if last.Frame < 0 {
+			return nil
+		}
 		seconds = float64(last.Time) - float64(first.Time)
 		frames = max(0, frames-float64(last.Frame))
 	}
 	seconds = math.Round(seconds + frames/float64(*match.RecordFPS))
-	// Damaged replays can have any value, including NaN.
 	if !(seconds >= 0 && seconds <= math.MaxInt32) {
 		return nil
 	}
