@@ -16,6 +16,8 @@ import (
 	rocket "github.com/sbauer/go-rocket"
 )
 
+const libraryFixtureReplayID = "6796016C49C6091B582FE19D569E693D"
+
 func runLibraryJSON(t *testing.T, args ...string) (libraryJSON, string, string) {
 	t.Helper()
 	out, diagnostics := runLibrary(t, 0, append([]string{"replays", "list", "--format", "json"}, args...)...)
@@ -78,6 +80,9 @@ func TestLibraryJSON(t *testing.T) {
 	}); !reflect.DeepEqual(unreadable, want) {
 		t.Errorf("unreadable replay = %+v, want %+v", unreadable, want)
 	}
+	if strings.Count(out, `"replay_id": null`) != 1 {
+		t.Errorf("unreadable replay ID is not null: %s", out)
+	}
 
 	replay, err := parseReplay(good, 0, false)
 	if err != nil {
@@ -89,7 +94,8 @@ func TestLibraryJSON(t *testing.T) {
 	}
 	if want := (libraryReplayJSON{
 		Position: 2, Path: result.Replays[1].Path, File: "good.replay", Modified: pointer("2026-12-20T20:14:00Z"),
-		Status: "ok", Date: &match.Date, MapName: pointer("UF_Day_P"), MatchType: pointer("Private"),
+		Status: "ok", ReplayID: pointer(libraryFixtureReplayID), Date: &match.Date,
+		MapName: pointer("UF_Day_P"), MatchType: pointer("Private"),
 		BlueScore: match.Team0Score, BlueScoreDerived: match.Team0ScoreDerived,
 		OrangeScore: match.Team1Score, OrangeScoreDerived: match.Team1ScoreDerived,
 		LengthSeconds: pointer(8), SavedBy: &match.PlayerName, SavedByTeam: pointer(int32(1)),
@@ -104,6 +110,73 @@ func TestLibraryJSON(t *testing.T) {
 	_, tableDiagnostics := runLibrary(t, 0, "replays", "list", "--dir", ".")
 	if diagnostics == "" || diagnostics != tableDiagnostics {
 		t.Errorf("diagnostics = %q, want those of the table %q", diagnostics, tableDiagnostics)
+	}
+}
+
+func TestLibraryJSONReplayID(t *testing.T) {
+	dir := t.TempDir()
+	modified := time.Now().Truncate(time.Second)
+	original := copyLibraryReplay(t, dir, "original.replay", modified)
+	data, err := os.ReadFile(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const otherID = "0796016C49C6091B582FE19D569E693D"
+	// Change only the Id value or property name, leaving MatchGuid intact.
+	for _, variant := range []struct{ file, from, to string }{
+		{"other.replay", libraryFixtureReplayID + "\x00", otherID + "\x00"},
+		{"missing.replay", "\x03\x00\x00\x00Id\x00", "\x03\x00\x00\x00XX\x00"},
+	} {
+		if bytes.Count(data, []byte(variant.from)) != 1 {
+			t.Fatalf("unexpected fixture contents for %s", variant.file)
+		}
+		contents := bytes.Replace(data, []byte(variant.from), []byte(variant.to), 1)
+		if err := os.WriteFile(filepath.Join(dir, variant.file), contents, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The fixture edits invalidate the header CRC.
+	result, out, diagnostics := runLibraryJSON(t, "--crc", "never", "--dir", dir)
+	if len(result.Replays) != 3 || diagnostics != "" || strings.Count(out, `"replay_id": null`) != 1 {
+		t.Fatalf("unexpected library: %s; %s", out, diagnostics)
+	}
+	want := map[string]*string{
+		"original.replay": pointer(libraryFixtureReplayID),
+		"other.replay":    pointer(otherID),
+		"missing.replay":  nil,
+	}
+	for _, entry := range result.Replays {
+		id, ok := want[entry.File]
+		if !ok || entry.Status != "ok" || !reflect.DeepEqual(entry.ReplayID, id) {
+			t.Fatalf("unexpected replay ID in %s", out)
+		}
+	}
+
+	destination := t.TempDir()
+	moved := filepath.Join(destination, "renamed.replay")
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	result, out, diagnostics = runLibraryJSON(t, "--dir", destination)
+	if len(result.Replays) != 1 || diagnostics != "" {
+		t.Fatalf("unexpected library after move: %s; %s", out, diagnostics)
+	}
+	entry := result.Replays[0]
+	if entry.Path != moved || entry.Status != "ok" ||
+		!reflect.DeepEqual(entry.ReplayID, want["original.replay"]) {
+		t.Fatalf("moving and renaming changed the replay identity: %s", out)
+	}
+	after, err := os.ReadFile(moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, data) || !info.ModTime().Equal(modified) {
+		t.Fatal("library listing modified replay contents or modification time")
 	}
 }
 
@@ -135,7 +208,7 @@ func TestLibraryJSONMetadata(t *testing.T) {
 		{
 			name: "zero and empty values",
 			properties: map[string]*rocket.Property{
-				"Date": property(""), "MapName": property(""), "MatchType": property(""),
+				"Id": property(""), "Date": property(""), "MapName": property(""), "MatchType": property(""),
 				"Team0Score": property(int32(0)), "Team1Score": property(int32(0)),
 			},
 			want: libraryReplayJSON{

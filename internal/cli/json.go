@@ -103,6 +103,7 @@ type libraryReplayJSON struct {
 	Modified           *string      `json:"modified"`
 	Status             string       `json:"status"`
 	Error              *string      `json:"error"`
+	ReplayID           *string      `json:"replay_id"`
 	Name               *string      `json:"name"`
 	Date               *string      `json:"date"`
 	MapName            *string      `json:"map"`
@@ -150,6 +151,9 @@ func newLibraryReplayJSON(position int, file libraryReplay, metadata replayMetad
 		return entry
 	}
 	match := metadata.match
+	if id := match.ID; id != "" {
+		entry.ReplayID = &id
+	}
 	entry.Name = metadata.name
 	entry.Date = present(metadata.properties, "Date", match.Date)
 	entry.MapName = present(metadata.properties, "MapName", match.MapName)
