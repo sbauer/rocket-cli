@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -73,7 +74,7 @@ func TestLibraryJSON(t *testing.T) {
 	}
 	if want := (libraryReplayJSON{
 		Position: 1, Path: unreadable.Path, File: "bad.replay", Modified: pointer("2026-12-20T21:14:00Z"),
-		Status: "unreadable", Error: unreadable.Error,
+		Status: "unreadable", Error: unreadable.Error, Players: []playerJSON{},
 	}); !reflect.DeepEqual(unreadable, want) {
 		t.Errorf("unreadable replay = %+v, want %+v", unreadable, want)
 	}
@@ -91,7 +92,9 @@ func TestLibraryJSON(t *testing.T) {
 		Status: "ok", Date: &match.Date, MapName: pointer("UF_Day_P"), MatchType: pointer("Private"),
 		BlueScore: match.Team0Score, BlueScoreDerived: match.Team0ScoreDerived,
 		OrangeScore: match.Team1Score, OrangeScoreDerived: match.Team1ScoreDerived,
-	}); !reflect.DeepEqual(result.Replays[1], want) {
+		LengthSeconds: pointer(8), SavedBy: &match.PlayerName, SavedByTeam: pointer(int32(1)),
+		Players: newSummaryJSON(replay, match).Match.Players,
+	}); len(want.Players) != 1 || !reflect.DeepEqual(result.Replays[1], want) {
 		t.Errorf("good replay = %+v, want %+v", result.Replays[1], want)
 	}
 	if !strings.Contains(out, `"name": null`) {
@@ -119,6 +122,7 @@ func TestLibraryJSONMetadata(t *testing.T) {
 			},
 			want: libraryReplayJSON{
 				BlueScore: pointer(int32(0)), BlueScoreDerived: true, OrangeScore: pointer(int32(3)),
+				Winner: pointer(int32(1)), WinnerDerived: true,
 			},
 		},
 		{
@@ -147,6 +151,25 @@ func TestLibraryJSONMetadata(t *testing.T) {
 			},
 			want: libraryReplayJSON{
 				BlueScore: pointer(int32(2)), OrangeScore: pointer(int32(0)), OrangeScoreDerived: true,
+				Winner: pointer(int32(0)), WinnerDerived: true,
+			},
+		},
+		{
+			name: "no winner",
+			properties: map[string]*rocket.Property{
+				"WinningTeam": property(int32(-1)), "bForfeit": property(false), "TeamSize": property(int32(0)),
+			},
+			want: libraryReplayJSON{Forfeit: pointer(false), TeamSize: pointer(int32(0))},
+		},
+		{
+			name: "forfeit",
+			properties: map[string]*rocket.Property{
+				"WinningTeam": property(int32(1)), "bForfeit": property(true), "TeamSize": property(int32(2)),
+				"Team0Score": property(int32(3)), "Team1Score": property(int32(1)),
+			},
+			want: libraryReplayJSON{
+				BlueScore: pointer(int32(3)), OrangeScore: pointer(int32(1)),
+				Winner: pointer(int32(1)), Forfeit: pointer(true), TeamSize: pointer(int32(2)),
 			},
 		},
 	}
@@ -159,6 +182,7 @@ func TestLibraryJSONMetadata(t *testing.T) {
 			got := newLibraryReplayJSON(1, libraryReplay{path: "a.replay"},
 				replayMetadata{properties: test.properties, match: match}, nil)
 			test.want.Position, test.want.Path, test.want.File, test.want.Status = 1, "a.replay", "a.replay", "ok"
+			test.want.Players = []playerJSON{}
 			if !reflect.DeepEqual(got, test.want) {
 				t.Errorf("entry = %+v, want %+v", got, test.want)
 			}
@@ -167,7 +191,7 @@ func TestLibraryJSONMetadata(t *testing.T) {
 	t.Run("metadata error keeps nothing", func(t *testing.T) {
 		got := newLibraryReplayJSON(1, libraryReplay{path: "a.replay"},
 			replayMetadata{name: pointer("My match")}, errors.New("bad match data"))
-		if got.Status != "unreadable" || got.Error == nil || *got.Error != "bad match data" || got.Name != nil {
+		if got.Status != "unreadable" || got.Error == nil || *got.Error != "bad match data" || got.Name != nil || got.Players == nil {
 			t.Errorf("entry = %+v", got)
 		}
 	})
@@ -236,4 +260,124 @@ func TestLibraryJSONErrors(t *testing.T) {
 	if err := replays([]string{"list", "--format", "json", "--dir", dir}, failingWriter{}, &bytes.Buffer{}); !errors.Is(err, errWrite) {
 		t.Fatalf("write error = %v", err)
 	}
+}
+
+func TestLengthSeconds(t *testing.T) {
+	nan, inf := float32(math.NaN()), float32(math.Inf(1))
+	keyframes := func(values ...rocket.Keyframe) []*rocket.Keyframe {
+		result := make([]*rocket.Keyframe, len(values))
+		for i := range values {
+			result[i] = &values[i]
+		}
+		return result
+	}
+	tests := []struct {
+		name      string
+		keyframes []*rocket.Keyframe
+		frames    *int32
+		fps       *float32
+		want      *int
+	}{
+		{name: "nothing recorded"},
+		{name: "no frames", frames: pointer(int32(0)), fps: pointer(float32(30))},
+		{name: "negative frames", frames: pointer(int32(-1)), fps: pointer(float32(30))},
+		{name: "no frame rate", frames: pointer(int32(300))},
+		{name: "frame rate of zero", frames: pointer(int32(300)), fps: pointer(float32(0))},
+		{name: "frame rate is not a number", frames: pointer(int32(300)), fps: &nan},
+		{name: "frame rate is infinite", frames: pointer(int32(300)), fps: &inf},
+		{name: "too long", frames: pointer(int32(math.MaxInt32)), fps: pointer(float32(1e-9))},
+		{name: "no keyframes", frames: pointer(int32(300)), fps: pointer(float32(30)), want: pointer(10)},
+		{
+			name: "one keyframe", frames: pointer(int32(248)), fps: pointer(float32(30)), want: pointer(8),
+			keyframes: keyframes(rocket.Keyframe{Time: 90}),
+		},
+		{
+			// 6000 frames at 30 per second would be 200 seconds.
+			name: "keyframe times count", frames: pointer(int32(6000)), fps: pointer(float32(30)), want: pointer(305),
+			keyframes: keyframes(rocket.Keyframe{Time: 20}, rocket.Keyframe{Time: 170, Frame: 2900}, rocket.Keyframe{Time: 320, Frame: 5850}),
+		},
+		{
+			name: "keyframe after the last frame", frames: pointer(int32(30)), fps: pointer(float32(30)), want: pointer(12),
+			keyframes: keyframes(rocket.Keyframe{Time: 3}, rocket.Keyframe{Time: 15, Frame: 300}),
+		},
+		{
+			name: "keyframe before the first frame", frames: pointer(int32(248)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Time: 90, Frame: math.MinInt32}),
+		},
+		{
+			name: "frames before the first keyframe", frames: pointer(int32(248)), fps: pointer(float32(30)), want: pointer(8),
+			keyframes: keyframes(rocket.Keyframe{Time: 90, Frame: 200}),
+		},
+		{
+			name: "keyframe times go back a little", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Time: 90}, rocket.Keyframe{Time: 85, Frame: 100}),
+		},
+		{
+			name: "keyframe frames go back", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Frame: 100}, rocket.Keyframe{Time: 5, Frame: 50}),
+		},
+		{
+			name: "keyframes go back", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Time: 90}, rocket.Keyframe{Time: 10, Frame: 290}),
+		},
+		{
+			name: "keyframe time is not a number", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{}, rocket.Keyframe{Time: nan, Frame: 290}),
+		},
+		{
+			name: "keyframe time is infinite", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{}, rocket.Keyframe{Time: inf, Frame: 290}),
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := lengthSeconds(test.keyframes, rocket.MatchData{NumFrames: test.frames, RecordFPS: test.fps})
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("length = %v, want %v", show(got), show(test.want))
+			}
+		})
+	}
+}
+
+func TestSavedByTeam(t *testing.T) {
+	blue, orange, none := pointer(int32(0)), pointer(int32(1)), pointer(int32(-1))
+	player := func(name string, team *int32) rocket.PlayerStat { return rocket.PlayerStat{Name: name, Team: team} }
+	tests := []struct {
+		name        string
+		savedBy     string
+		recorded    *int32
+		players     []rocket.PlayerStat
+		want        *int32
+		wantDerived bool
+	}{
+		{name: "nothing recorded"},
+		{name: "recorded", savedBy: "Alex", recorded: orange, players: []rocket.PlayerStat{player("Alex", blue)}, want: orange},
+		{name: "recorded without a team", savedBy: "Alex", recorded: none, players: []rocket.PlayerStat{player("Alex", blue)}},
+		{
+			name: "found by name", savedBy: "Alex", want: blue, wantDerived: true,
+			players: []rocket.PlayerStat{player("Nova", orange), player("Alex", blue)},
+		},
+		{name: "two players with the name", savedBy: "Alex", players: []rocket.PlayerStat{player("Alex", blue), player("Alex", orange)}},
+		{name: "not in the match", savedBy: "Alex", players: []rocket.PlayerStat{player("Nova", orange)}},
+		{name: "player without a team", savedBy: "Alex", players: []rocket.PlayerStat{player("Alex", nil)}},
+		{name: "player not on a team", savedBy: "Alex", players: []rocket.PlayerStat{player("Alex", none)}},
+		{name: "empty names do not match", players: []rocket.PlayerStat{player("", blue)}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, derived := savedByTeam(rocket.MatchData{
+				PlayerName: test.savedBy, PrimaryPlayerTeam: test.recorded, PlayerStats: test.players,
+			})
+			if !reflect.DeepEqual(got, test.want) || derived != test.wantDerived {
+				t.Errorf("team = %v, %t, want %v, %t", show(got), derived, show(test.want), test.wantDerived)
+			}
+		})
+	}
+}
+
+func show[T any](value *T) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }

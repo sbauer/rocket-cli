@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -96,20 +97,29 @@ type libraryJSON struct {
 }
 
 type libraryReplayJSON struct {
-	Position           int     `json:"position"`
-	Path               string  `json:"path"`
-	File               string  `json:"file"`
-	Modified           *string `json:"modified"`
-	Status             string  `json:"status"`
-	Error              *string `json:"error"`
-	Name               *string `json:"name"`
-	Date               *string `json:"date"`
-	MapName            *string `json:"map"`
-	MatchType          *string `json:"match_type"`
-	BlueScore          *int32  `json:"blue_score"`
-	BlueScoreDerived   bool    `json:"blue_score_derived"`
-	OrangeScore        *int32  `json:"orange_score"`
-	OrangeScoreDerived bool    `json:"orange_score_derived"`
+	Position           int          `json:"position"`
+	Path               string       `json:"path"`
+	File               string       `json:"file"`
+	Modified           *string      `json:"modified"`
+	Status             string       `json:"status"`
+	Error              *string      `json:"error"`
+	Name               *string      `json:"name"`
+	Date               *string      `json:"date"`
+	MapName            *string      `json:"map"`
+	MatchType          *string      `json:"match_type"`
+	TeamSize           *int32       `json:"team_size"`
+	LengthSeconds      *int         `json:"length_seconds"`
+	BlueScore          *int32       `json:"blue_score"`
+	BlueScoreDerived   bool         `json:"blue_score_derived"`
+	OrangeScore        *int32       `json:"orange_score"`
+	OrangeScoreDerived bool         `json:"orange_score_derived"`
+	Winner             *int32       `json:"winner"`
+	WinnerDerived      bool         `json:"winner_derived"`
+	Forfeit            *bool        `json:"forfeit"`
+	SavedBy            *string      `json:"saved_by"`
+	SavedByTeam        *int32       `json:"saved_by_team"`
+	SavedByTeamDerived bool         `json:"saved_by_team_derived"`
+	Players            []playerJSON `json:"players"`
 }
 
 func newLibraryJSON(directory string, files []libraryReplay, crc parsers.CRCValidationMode, stderr io.Writer) libraryJSON {
@@ -127,6 +137,7 @@ func newLibraryJSON(directory string, files []libraryReplay, crc parsers.CRCVali
 func newLibraryReplayJSON(position int, file libraryReplay, metadata replayMetadata, err error) libraryReplayJSON {
 	entry := libraryReplayJSON{
 		Position: position, Path: file.path, File: filepath.Base(file.path), Status: "ok",
+		Players: []playerJSON{},
 	}
 	// The time is unknown when the file itself could not be inspected.
 	if !file.modified.IsZero() {
@@ -145,7 +156,80 @@ func newLibraryReplayJSON(position int, file libraryReplay, metadata replayMetad
 	entry.MatchType = present(metadata.properties, "MatchType", match.MatchType)
 	entry.BlueScore, entry.BlueScoreDerived = match.Team0Score, match.Team0ScoreDerived
 	entry.OrangeScore, entry.OrangeScoreDerived = match.Team1Score, match.Team1ScoreDerived
+	entry.TeamSize = present(metadata.properties, "TeamSize", match.TeamSize)
+	entry.LengthSeconds = lengthSeconds(metadata.keyframes, match)
+	// Replays record -1 when no team won.
+	if isTeam(match.WinningTeam) {
+		entry.Winner, entry.WinnerDerived = match.WinningTeam, match.WinningTeamDerived
+	}
+	entry.Forfeit = present(metadata.properties, "bForfeit", match.Forfeit)
+	entry.SavedBy = present(metadata.properties, "PlayerName", match.PlayerName)
+	entry.SavedByTeam, entry.SavedByTeamDerived = savedByTeam(match)
+	entry.Players = newPlayersJSON(metadata.properties, match)
 	return entry
+}
+
+// lengthSeconds estimates the time from the first to the last frame without
+// decoding the network data. NumFrames / RecordFPS alone is much too short,
+// because replays have fewer frames per second than RecordFPS and skip the goal
+// replays. The keyframes have real times, but the last one can be 10 seconds
+// before the end.
+func lengthSeconds(keyframes []*rocket.Keyframe, match rocket.MatchData) *int {
+	// Damaged replays can have any value, including NaN and infinity.
+	if match.NumFrames == nil || *match.NumFrames <= 0 ||
+		match.RecordFPS == nil || !(*match.RecordFPS > 0 && *match.RecordFPS <= math.MaxFloat32) {
+		return nil
+	}
+	var seconds float64
+	frames := float64(*match.NumFrames)
+	if len(keyframes) > 0 {
+		first, last := keyframes[0], keyframes[len(keyframes)-1]
+		seconds = float64(last.Time) - float64(first.Time)
+		if first.Frame < 0 || last.Frame < first.Frame || !(seconds >= 0) {
+			return nil
+		}
+		// Only the frames before the first and after the last keyframe are left.
+		frames = min(frames, float64(first.Frame)) + max(0, frames-float64(last.Frame))
+	}
+	seconds = math.Round(seconds + frames/float64(*match.RecordFPS))
+	if !(seconds >= 0 && seconds <= math.MaxInt32) {
+		return nil
+	}
+	length := int(seconds)
+	return &length
+}
+
+// savedByTeam returns the team of the player who saved the replay. Replays can
+// leave it out, mostly for Blue, so it falls back to the only player with that
+// name.
+func savedByTeam(match rocket.MatchData) (team *int32, derived bool) {
+	if match.PrimaryPlayerTeam != nil {
+		if isTeam(match.PrimaryPlayerTeam) {
+			return match.PrimaryPlayerTeam, false
+		}
+		return nil, false
+	}
+	if match.PlayerName == "" {
+		return nil, false
+	}
+	found := false
+	for _, player := range match.PlayerStats {
+		if player.Name != match.PlayerName {
+			continue
+		}
+		if found {
+			return nil, false
+		}
+		found, team = true, player.Team
+	}
+	if !isTeam(team) {
+		return nil, false
+	}
+	return team, true
+}
+
+func isTeam(index *int32) bool {
+	return index != nil && (*index == 0 || *index == 1)
 }
 
 func newSummaryJSON(replay *rocket.Replay, match rocket.MatchData) summaryJSON {
@@ -185,21 +269,7 @@ func newSummaryJSON(replay *rocket.Replay, match rocket.MatchData) summaryJSON {
 		}
 		result.Match.Teams = append(result.Match.Teams, entry)
 	}
-	for i, player := range match.PlayerStats {
-		fields := replay.Properties["PlayerStats"].Groups[i].Properties
-		entry := playerJSON{
-			Name: present(fields, "Name", player.Name), Team: player.Team,
-			Score: present(fields, "Score", player.Score), Goals: present(fields, "Goals", player.Goals),
-			Assists: present(fields, "Assists", player.Assists), Saves: present(fields, "Saves", player.Saves),
-			Shots: present(fields, "Shots", player.Shots), IsBot: present(fields, "bBot", player.IsBot),
-			Platform: present(fields, "Platform", player.Platform), EpicAccountID: player.EpicAccountID,
-		}
-		if player.OnlineID != nil {
-			value := strconv.FormatUint(*player.OnlineID, 10)
-			entry.OnlineID = &value
-		}
-		result.Match.Players = append(result.Match.Players, entry)
-	}
+	result.Match.Players = newPlayersJSON(replay.Properties, match)
 	for _, goal := range match.Goals {
 		result.Match.Goals = append(result.Match.Goals, goalJSON{
 			Frame: goal.Frame, Player: goal.PlayerName, Team: goal.PlayerTeam,
@@ -213,6 +283,26 @@ func newSummaryJSON(replay *rocket.Replay, match rocket.MatchData) summaryJSON {
 		})
 	}
 	return result
+}
+
+func newPlayersJSON(properties map[string]*rocket.Property, match rocket.MatchData) []playerJSON {
+	players := []playerJSON{}
+	for i, player := range match.PlayerStats {
+		fields := properties["PlayerStats"].Groups[i].Properties
+		entry := playerJSON{
+			Name: present(fields, "Name", player.Name), Team: player.Team,
+			Score: present(fields, "Score", player.Score), Goals: present(fields, "Goals", player.Goals),
+			Assists: present(fields, "Assists", player.Assists), Saves: present(fields, "Saves", player.Saves),
+			Shots: present(fields, "Shots", player.Shots), IsBot: present(fields, "bBot", player.IsBot),
+			Platform: present(fields, "Platform", player.Platform), EpicAccountID: player.EpicAccountID,
+		}
+		if player.OnlineID != nil {
+			value := strconv.FormatUint(*player.OnlineID, 10)
+			entry.OnlineID = &value
+		}
+		players = append(players, entry)
+	}
+	return players
 }
 
 func present[T any](fields map[string]*rocket.Property, name string, value T) *T {
