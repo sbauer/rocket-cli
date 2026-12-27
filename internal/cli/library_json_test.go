@@ -305,6 +305,18 @@ func TestLengthSeconds(t *testing.T) {
 			keyframes: keyframes(rocket.Keyframe{Time: 90, Frame: math.MinInt32}),
 		},
 		{
+			name: "frames before the first keyframe", frames: pointer(int32(248)), fps: pointer(float32(30)), want: pointer(8),
+			keyframes: keyframes(rocket.Keyframe{Time: 90, Frame: 200}),
+		},
+		{
+			name: "keyframe times go back a little", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Time: 90}, rocket.Keyframe{Time: 85, Frame: 100}),
+		},
+		{
+			name: "keyframe frames go back", frames: pointer(int32(300)), fps: pointer(float32(30)),
+			keyframes: keyframes(rocket.Keyframe{Frame: 100}, rocket.Keyframe{Time: 5, Frame: 50}),
+		},
+		{
 			name: "keyframes go back", frames: pointer(int32(300)), fps: pointer(float32(30)),
 			keyframes: keyframes(rocket.Keyframe{Time: 90}, rocket.Keyframe{Time: 10, Frame: 290}),
 		},

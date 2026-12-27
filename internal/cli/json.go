@@ -184,11 +184,12 @@ func lengthSeconds(keyframes []*rocket.Keyframe, match rocket.MatchData) *int {
 	frames := float64(*match.NumFrames)
 	if len(keyframes) > 0 {
 		first, last := keyframes[0], keyframes[len(keyframes)-1]
-		if last.Frame < 0 {
+		seconds = float64(last.Time) - float64(first.Time)
+		if first.Frame < 0 || last.Frame < first.Frame || !(seconds >= 0) {
 			return nil
 		}
-		seconds = float64(last.Time) - float64(first.Time)
-		frames = max(0, frames-float64(last.Frame))
+		// Only the frames before the first and after the last keyframe are left.
+		frames = min(frames, float64(first.Frame)) + max(0, frames-float64(last.Frame))
 	}
 	seconds = math.Round(seconds + frames/float64(*match.RecordFPS))
 	if !(seconds >= 0 && seconds <= math.MaxInt32) {
