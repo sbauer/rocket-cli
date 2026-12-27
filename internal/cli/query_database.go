@@ -191,8 +191,9 @@ func populateQueryTables(db *sqlite3.Conn, replay *rocket.Replay, match rocket.M
 		return fmt.Errorf("load goals: %w", err)
 	}
 	if err := withQueryInsert(db, "INSERT INTO highlights VALUES (?, ?, ?, ?)", func(stmt *sqlite3.Stmt) error {
+		name := highlightsProperty(replay)
 		for i, highlight := range match.Highlights {
-			fields, err := queryGroupFields(replay, "HighLights", i)
+			fields, err := queryGroupFields(replay, name, i)
 			if err != nil {
 				return err
 			}
@@ -226,6 +227,15 @@ func populateQueryTables(db *sqlite3.Conn, replay *rocket.Replay, match rocket.M
 		return fmt.Errorf("load positions: %w", err)
 	}
 	return nil
+}
+
+// highlightsProperty returns the name of the property that MatchData reads the
+// highlights from: "Highlights" only when "HighLights" is absent.
+func highlightsProperty(replay *rocket.Replay) string {
+	if _, ok := replay.Properties["HighLights"]; ok {
+		return "HighLights"
+	}
+	return "Highlights"
 }
 
 func queryGroupFields(replay *rocket.Replay, name string, index int) (map[string]*rocket.Property, error) {

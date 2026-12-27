@@ -70,6 +70,60 @@ func TestQueryFixture(t *testing.T) {
 	}
 }
 
+func TestHighlightPropertyNames(t *testing.T) {
+	highlights := func(frame int32, goalActor any) *rocket.Property {
+		fields := map[string]*rocket.Property{
+			"frame": {Value: frame}, "CarName": {Value: "car"}, "BallName": {Value: "ball"},
+		}
+		if goalActor != nil {
+			fields["GoalActorName"] = &rocket.Property{Value: goalActor}
+		}
+		return &rocket.Property{Type: "ArrayProperty", Groups: []*rocket.PropertyGroup{{Properties: fields}}}
+	}
+	tests := []struct {
+		name       string
+		properties map[string]*rocket.Property
+		want       []any
+	}{
+		{"HighLights", map[string]*rocket.Property{"HighLights": highlights(19, "goal")}, []any{int64(19), "goal"}},
+		{"Highlights", map[string]*rocket.Property{"Highlights": highlights(23, "goal")}, []any{int64(23), "goal"}},
+		{"HighLights without goal actor", map[string]*rocket.Property{"HighLights": highlights(19, nil)}, []any{int64(19), nil}},
+		{"Highlights without goal actor", map[string]*rocket.Property{"Highlights": highlights(23, nil)}, []any{int64(23), nil}},
+		{"empty goal actor", map[string]*rocket.Property{"HighLights": highlights(19, "")}, []any{int64(19), ""}},
+		// Only the group that MatchData reads has the goal actor.
+		{"both", map[string]*rocket.Property{
+			"HighLights": highlights(19, "goal"), "Highlights": highlights(23, nil),
+		}, []any{int64(19), "goal"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			replay := &rocket.Replay{HeaderInfo: &rocket.ReplayHeader{}, Properties: test.properties}
+			match, err := replay.MatchData()
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := runQuery(replay, match, nil, false, "SELECT frame, goal_actor FROM highlights")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := [][]any{test.want}; !reflect.DeepEqual(result.Rows, want) {
+				t.Errorf("rows %#v, want %#v", result.Rows, want)
+			}
+			summary := newSummaryJSON(replay, match).Match.Highlights
+			if len(summary) != 1 {
+				t.Fatalf("summary has %d highlights, want 1", len(summary))
+			}
+			var goalActor any
+			if summary[0].GoalActor != nil {
+				goalActor = *summary[0].GoalActor
+			}
+			if got := []any{int64(summary[0].Frame), goalActor}; !reflect.DeepEqual(got, test.want) {
+				t.Errorf("summary %#v, want %#v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestQueryTypedReplayValues(t *testing.T) {
 	replay := &rocket.Replay{Properties: map[string]*rocket.Property{
 		"MapName": {Value: "Stadium"},

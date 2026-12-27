@@ -83,10 +83,10 @@ type goalJSON struct {
 }
 
 type highlightJSON struct {
-	Frame     int32  `json:"frame"`
-	Car       string `json:"car"`
-	Ball      string `json:"ball"`
-	GoalActor string `json:"goal_actor"`
+	Frame     int32   `json:"frame"`
+	Car       string  `json:"car"`
+	Ball      string  `json:"ball"`
+	GoalActor *string `json:"goal_actor"`
 }
 
 type libraryJSON struct {
@@ -205,9 +205,11 @@ func newSummaryJSON(replay *rocket.Replay, match rocket.MatchData) summaryJSON {
 			Frame: goal.Frame, Player: goal.PlayerName, Team: goal.PlayerTeam,
 		})
 	}
-	for _, highlight := range match.Highlights {
+	for i, highlight := range match.Highlights {
+		fields := replay.Properties[highlightsProperty(replay)].Groups[i].Properties
 		result.Match.Highlights = append(result.Match.Highlights, highlightJSON{
-			Frame: highlight.Frame, Car: highlight.CarName, Ball: highlight.BallName, GoalActor: highlight.GoalActorName,
+			Frame: highlight.Frame, Car: highlight.CarName, Ball: highlight.BallName,
+			GoalActor: present(fields, "GoalActorName", highlight.GoalActorName),
 		})
 	}
 	return result
