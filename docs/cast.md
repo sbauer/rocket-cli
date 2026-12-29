@@ -99,9 +99,11 @@ file handling are the same as for a page.
   know, and ignore fields you don't know.
 - Times are whole milliseconds of playback, from 0 to `duration`. Playback
   leaves out what the recording skips, such as goal replays; `cuts` lists those
-  points with the `skipped` milliseconds.
-- Other entries refer to a player by its index in `players`. `team` is 0 for
-  blue and 1 for orange, and `null` if not known.
+  points.
+- `map` is the arena's name in the game, such as `EuroStadium_P`.
+- `players` have the `name` and the last known `team` of each player. Other
+  entries refer to a player by its index in `players`. `team` is 0 for blue and
+  1 for orange, and `null` if not known.
 - Each track is the uninterrupted movement of one car or ball (`kind`), with
   `player` and `team` or `null`. It is on the field from its first time until
   just before `end`, or until the end of the match if `end` is `duration`. `t`
@@ -109,12 +111,19 @@ file handling are the same as for a page.
   units), three velocities (in units per second) and four rotation components
   (an X, Y, Z, W quaternion times 1000) for each time.
 - `score`, `clock`, `countdown`, `phases`, `boost` and `stats` are changes in
-  time order (`t`), and each holds until the next one. `clock` has `seconds` and
-  `overtime`. `phases` has the game's own names, such as `Active`. `boost` has an
-  `amount` from 0 to 100 and whether it is `active`: then it changes gradually to
-  the next amount. `stats` has `score`, `goals`, `assists`, `saves` and `shots`.
-- `goals` have `team`, the scorer's `name`, and `player`, which is `null` if the
-  scorer is not in `players`. `demos` have `attacker` and `victim`.
+  time order, and each holds until the next one. Each entry has its time in `t`:
+  - `score`: `blue` and `orange`.
+  - `clock`: `seconds` and `overtime`. In overtime it counts up.
+  - `countdown`: the `number` shown before a kickoff, such as 3, 2 or 1, and 0
+    when it starts.
+  - `phases`: the game's own `name` for that stage, such as `Countdown`, `Active`
+    or `PostGoalScored`.
+  - `boost`: `player`, `amount` from 0 to 100 with one decimal, and whether it is
+    `active`: then it changes gradually to the player's next amount.
+  - `stats`: `player`, with `score`, `goals`, `assists`, `saves` and `shots`.
+- `goals` have `t`, `team`, the scorer's `name`, and `player`, which is `null` if
+  the scorer is not in `players`. `demos` have `t`, `attacker` and `victim`.
+  `cuts` have `t` and the `skipped` milliseconds.
 - Lists are arrays, also when empty.
 
 Positions are rounded to whole units, and their times corrected by up to 0.1
