@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,19 +70,52 @@ func cast(args []string, stdout, stderr io.Writer) error {
 	case "json":
 		write = writeTimeline
 	}
-	if err := writeCast(path, *output, mode, write); err != nil {
+	if *output == "-" {
+		// A video can be too large to keep in memory.
+		err = writeCast(path, mode, *format == "mp4", stdoutTarget(stdout), write)
+	} else {
+		// A new file replaces an existing one only once it is complete.
+		err = writeCast(path, mode, true, fileTarget(*output), write)
+	}
+	if err != nil {
 		if path != selector {
 			return fmt.Errorf("%s", text(err.Error()))
 		}
 		return err
+	}
+	if *output == "-" {
+		return nil
 	}
 	// The file itself can go to stdout.
 	_, err = fmt.Fprintf(stderr, "Wrote %s\n", text(*output))
 	return err
 }
 
-// writeCast leaves an existing file alone unless the whole new one can be written.
-func writeCast(path, output string, crc parsers.CRCValidationMode, write func(io.Writer, *timeline.Timeline) error) error {
+// A castTarget writes the output of cast with the replay that it reads.
+type castTarget func(input os.FileInfo, write func(io.Writer) error) error
+
+// fileTarget leaves an existing file alone unless the whole new one can be written.
+func fileTarget(name string) castTarget {
+	return func(input os.FileInfo, write func(io.Writer) error) error {
+		if err := replaceFile(name, input, write); err != nil {
+			return fmt.Errorf("write %q: %w", name, err)
+		}
+		return nil
+	}
+}
+
+func stdoutTarget(stdout io.Writer) castTarget {
+	return func(_ os.FileInfo, write func(io.Writer) error) error {
+		if err := write(stdout); err != nil {
+			return fmt.Errorf("write to stdout: %w", err)
+		}
+		return nil
+	}
+}
+
+// writeCast writes nothing unless the replay can be read. Unless it streams, it
+// also writes nothing unless the whole output can be made first.
+func writeCast(path string, crc parsers.CRCValidationMode, stream bool, target castTarget, write func(io.Writer, *timeline.Timeline) error) error {
 	replay, input, err := parseReplayFile(path, crc, true)
 	if err != nil {
 		return err
@@ -90,10 +124,17 @@ func writeCast(path, output string, crc parsers.CRCValidationMode, write func(io
 	if err != nil {
 		return fmt.Errorf("timeline of %q: %w", path, err)
 	}
-	if err := replaceFile(output, input, func(w io.Writer) error { return write(w, match) }); err != nil {
-		return fmt.Errorf("write %q: %w", output, err)
+	if stream {
+		return target(input, func(w io.Writer) error { return write(w, match) })
 	}
-	return nil
+	var output bytes.Buffer
+	if err := write(&output, match); err != nil {
+		return err
+	}
+	return target(input, func(w io.Writer) error {
+		_, err := output.WriteTo(w)
+		return err
+	})
 }
 
 // writeTimeline writes the timeline that the page plays, on one line, because
@@ -186,9 +227,9 @@ Options (must precede the file or selector):
                                 (default: html)
   --quality low|medium|high|ultra
                                 Quality of a video (default: high)
-  -o file                       File to write, replacing an existing one
-                                (default: the replay's name with .html, .mp4
-                                or .json, in the current directory)
+  -o file                       File to write, replacing an existing one, or -
+                                for stdout (default: the replay's name with
+                                .html, .mp4 or .json, in the current directory)
   --crc always|never|on-error   CRC validation (default: always)
   --dir directory               Library override (then ROCKET_REPLAY_DIR, then discovery)
   --help                        Show this help
@@ -196,5 +237,5 @@ Options (must precede the file or selector):
 Example: rocket cast match.replay
          rocket cast -o final.html latest
          rocket cast --format mp4 --quality high match.replay
-         rocket cast --format json match.replay
+         rocket cast --format json -o - match.replay
 `

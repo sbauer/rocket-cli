@@ -10,6 +10,11 @@ selector](../README.md#replay-library) as with `summary`. An existing page is
 replaced only once the new one is completely written. The command refuses to
 replace the replay itself.
 
+With `-o -`, the page, video or [timeline](#timeline-json) goes to stdout
+instead of a file, and nothing is written to stderr unless there is an error.
+A page or timeline goes out only once it is complete; a video goes out while it
+is made. Use `-o ./-` for a file named `-`.
+
 ## What it shows
 
 - Blue defends the left goal and orange the right one. In Hoops, circles show the
@@ -73,7 +78,8 @@ as the match on an Apple silicon Mac.
 ## Timeline JSON
 
 `rocket cast --format json match.replay` writes `match.json`: the timeline that
-the page plays, as one line of JSON and a newline. It is the same data as in the
+the page plays, as one line of JSON and a newline. Add `-o -` to write it to
+stdout, for example to pipe it to another program. It is the same data as in the
 page, so the movement, score, clock and events always agree with it. Options and
 file handling are the same as for a page.
 

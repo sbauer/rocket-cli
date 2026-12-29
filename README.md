@@ -112,7 +112,7 @@ See [SQL queries](docs/query.md), [summary and library JSON](docs/json.md), and
 | `--format table\|json` | `replays list` | `table` | Choose readable or JSON output |
 | `--format html\|mp4\|json` | `cast` | `html` | Write a web page, a [video](docs/cast.md#videos), or the [timeline](docs/cast.md#timeline-json) |
 | `--quality low\|medium\|high\|ultra` | `cast` | `high` | Choose the size and quality of a video |
-| `-o file` | `cast` | Replay name with `.html`, `.mp4` or `.json`, in the current directory | Choose the file to write |
+| `-o file` | `cast` | Replay name with `.html`, `.mp4` or `.json`, in the current directory | Choose the file to write, or `-` for stdout |
 | `--dir directory` | `summary`, `cast`, `replays list` | Auto-detect | Override the replay library |
 | `--format table\|json\|csv` | `query` | `table` | Choose the query result format |
 | `--sql <statement>` | `query` | Required | One read-only SQL query |
@@ -136,8 +136,8 @@ rocket trajectories --help
 rocket --version
 ```
 
-Successful data output goes to stdout, except that `cast` writes a file;
-diagnostics and the name of that file go to stderr. Parsing and
+Successful data output goes to stdout, except that `cast` writes a file unless
+given `-o -`; diagnostics and the name of that file go to stderr. Parsing and
 encoding must succeed before JSON is written. An output-device failure still
 returns an error even if some bytes have already been written.
 
@@ -201,7 +201,7 @@ metadata to detect ambiguous saved names. Large libraries can therefore
 take time to list or search by name. Replay inputs larger than 64 MiB are
 rejected before parsing; this limit also applies to `summary`, `cast`,
 `frames`, and `trajectories`. No replay, index, or cache is written; only `cast`
-writes a file, and it refuses to replace the replay.
+writes a file, unless given `-o -`, and it refuses to replace the replay.
 
 ## Limitations
 

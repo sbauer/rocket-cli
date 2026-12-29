@@ -25,6 +25,7 @@ func TestCast(t *testing.T) {
 		{"chosen name", []string{"-o", "final.html", "match.replay"}, 0, "final.html", "Wrote final.html\n"},
 		{"selector", []string{"--dir", ".", "latest"}, 0, "match.html", "Wrote match.html\n"},
 		{"timeline", []string{"--format", "json", "match.replay"}, 0, "match.json", "Wrote match.json\n"},
+		{"file named -", []string{"-o", "./-", "match.replay"}, 0, "-", "Wrote ./-\n"},
 		{"no arguments", nil, 2, "", "exactly one"},
 		{"two replays", []string{"match.replay", "match.replay"}, 2, "", "exactly one"},
 		{"invalid crc", []string{"--crc", "sometimes", "match.replay"}, 2, "", "invalid --crc"},
@@ -76,10 +77,10 @@ func TestCast(t *testing.T) {
 			if tt.output != "" {
 				written, err := os.ReadFile(filepath.Clean(tt.output))
 				shown := bytes.Contains(written, []byte("Drogings"))
-				if filepath.Ext(tt.output) == ".html" {
-					shown = shown && bytes.Contains(written, []byte("<title>match"))
-				} else {
+				if filepath.Ext(tt.output) == ".json" {
 					shown = shown && json.Valid(written)
+				} else {
+					shown = shown && bytes.Contains(written, []byte("<title>match"))
 				}
 				if err != nil || !shown {
 					t.Errorf("%s does not have the match (%v)", tt.output, err)
@@ -128,5 +129,49 @@ func TestCastTimelineIsThePagesTimeline(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &timeline); err != nil || timeline.Version != 1 || len(timeline.Tracks) == 0 {
 		t.Errorf("timeline version %d with %d tracks (%v)", timeline.Version, len(timeline.Tracks), err)
+	}
+}
+
+func TestCastToStdout(t *testing.T) {
+	fixture, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("ROCKET_BROWSER", "missing-browser")
+	if err := os.WriteFile("match.replay", fixture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		format string
+		code   int
+		want   string // At the start of stdout.
+		text   string // On stderr.
+	}{
+		{"html", 0, "<!DOCTYPE html>", ""},
+		{"json", 0, `{"version":1,`, ""},
+		{"mp4", 1, "", "ROCKET_BROWSER"},
+	} {
+		t.Run(tt.format, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			if code := Run([]string{"cast", "--format", tt.format, "-o", "-", "match.replay"}, &out, &errOut); code != tt.code {
+				t.Fatalf("exit = %d, want %d; stderr: %s", code, tt.code, &errOut)
+			}
+			if !strings.HasPrefix(out.String(), tt.want) || (tt.want == "") != (out.Len() == 0) {
+				t.Errorf("stdout starts with %.40q, want %q", &out, tt.want)
+			}
+			if !strings.Contains(errOut.String(), tt.text) || (tt.text == "") != (errOut.Len() == 0) {
+				t.Errorf("stderr: %q, want %q", &errOut, tt.text)
+			}
+			entries, err := os.ReadDir(".")
+			if err != nil || len(entries) != 1 {
+				t.Errorf("wrote a file (%d entries, %v)", len(entries), err)
+			}
+		})
+	}
+	// Nothing is written unless the whole output can be made.
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"cast", "--format", "json", "-o", "-", "missing.replay"}, &out, &errOut); code != 1 || out.Len() != 0 {
+		t.Errorf("exit = %d with %d bytes on stdout", code, out.Len())
 	}
 }
