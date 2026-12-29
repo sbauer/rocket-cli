@@ -75,7 +75,8 @@ func cast(args []string, stdout, stderr io.Writer) error {
 		write = writeTimeline
 	}
 	if *output == "-" {
-		// A video can be too large to keep in memory.
+		// A video can be too large to keep in memory. It is copied from a
+		// temporary file once it is complete.
 		err = writeCast(path, mode, *format == "mp4", stdoutTarget(stdout), write)
 	} else {
 		// A new file replaces an existing one only once it is complete.
