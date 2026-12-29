@@ -70,6 +70,49 @@ computer. Set `ROCKET_BROWSER` to the program of a browser to choose it.
 How long it takes depends on the graphics card. `high` takes about half as long
 as the match on an Apple silicon Mac.
 
+## Timeline JSON
+
+`rocket cast --format json match.replay` writes `match.json`: the timeline that
+the page plays, as one line of JSON and a newline. It is the same data as in the
+page, so the movement, score, clock and events always agree with it. Options and
+file handling are the same as for a page.
+
+```json
+{"version":1,"map":"EuroStadium_P","duration":51640,"players":[{"name":"Player 1","team":0}],
+ "tracks":[{"kind":"car","player":0,"team":0,"end":51640,"t":[0,35],"p":[0,-4608,17,0,-4600,17],
+ "q":[0,0,707,707,0,0,707,707],"v":[0,0,0,0,230,0]}],
+ "score":[{"t":0,"blue":0,"orange":0}],"clock":[{"t":0,"seconds":300,"overtime":false}],
+ "countdown":[],"phases":[],"boost":[],"stats":[],"goals":[],"demos":[],"cuts":[]}
+```
+
+(Shortened and wrapped here.)
+
+- `version` is the format of the timeline, now 1. Refuse a version you don't
+  know, and ignore fields you don't know.
+- Times are whole milliseconds of playback, from 0 to `duration`. Playback
+  leaves out what the recording skips, such as goal replays; `cuts` lists those
+  points with the `skipped` milliseconds.
+- Other entries refer to a player by its index in `players`. `team` is 0 for
+  blue and 1 for orange, and `null` if not known.
+- Each track is the uninterrupted movement of one car or ball (`kind`), with
+  `player` and `team` or `null`. It is on the field from its first time until
+  just before `end`, or until the end of the match if `end` is `duration`. `t`
+  has the times, and `p`, `v` and `q` have three positions (X, Y, Z in Unreal
+  units), three velocities (in units per second) and four rotation components
+  (an X, Y, Z, W quaternion times 1000) for each time.
+- `score`, `clock`, `countdown`, `phases`, `boost` and `stats` are changes in
+  time order (`t`), and each holds until the next one. `clock` has `seconds` and
+  `overtime`. `phases` has the game's own names, such as `Active`. `boost` has an
+  `amount` from 0 to 100 and whether it is `active`: then it changes gradually to
+  the next amount. `stats` has `score`, `goals`, `assists`, `saves` and `shots`.
+- `goals` have `team`, the scorer's `name`, and `player`, which is `null` if the
+  scorer is not in `players`. `demos` have `attacker` and `victim`.
+- Lists are arrays, also when empty.
+
+Positions are rounded to whole units, and their times corrected by up to 0.1
+seconds. The page fills in the movement between them as described
+[below](#how-movement-is-filled-in).
+
 ## Keyboard
 
 | Key | Action |
@@ -108,4 +151,4 @@ page draws a smooth curve through all of them.
   sends the amount when it stops.
 - Demolitions are missing if the replay does not say who the attacker was.
 - As with `frames`, a replay with unsupported network data is an error, and no
-  page is written. So is a replay without movement.
+  page or file is written. So is a replay without movement.

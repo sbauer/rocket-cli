@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -26,7 +27,7 @@ func cast(args []string, stdout, stderr io.Writer) error {
 	crc := flags.String("crc", "always", "CRC validation: always, never, or on-error")
 	dir := flags.String("dir", "", "Replay library directory")
 	output := flags.String("o", "", "File to write")
-	format := flags.String("format", "html", "Output format: html or mp4")
+	format := flags.String("format", "html", "Output format: html, mp4, or json")
 	quality := flags.String("quality", "", "Quality of a video: low, medium, high, or ultra")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -43,9 +44,9 @@ func cast(args []string, stdout, stderr io.Writer) error {
 		return &usageError{err}
 	}
 	switch {
-	case *format != "html" && *format != "mp4":
-		return &usageError{fmt.Errorf("invalid --format %q; use html or mp4", *format)}
-	case *format == "html" && *quality != "":
+	case *format != "html" && *format != "mp4" && *format != "json":
+		return &usageError{fmt.Errorf("invalid --format %q; use html, mp4, or json", *format)}
+	case *format != "mp4" && *quality != "":
 		return &usageError{errors.New("--quality is for videos; add --format mp4")}
 	case *quality == "":
 		*quality = "high"
@@ -62,8 +63,11 @@ func cast(args []string, stdout, stderr io.Writer) error {
 		*output = name + "." + *format
 	}
 	write := func(w io.Writer, match *timeline.Timeline) error { return page.Write(w, name, match) }
-	if *format == "mp4" {
+	switch *format {
+	case "mp4":
 		write = func(w io.Writer, match *timeline.Timeline) error { return writeVideo(w, match, *quality, stderr) }
+	case "json":
+		write = writeTimeline
 	}
 	if err := writeCast(path, *output, mode, write); err != nil {
 		if path != selector {
@@ -90,6 +94,17 @@ func writeCast(path, output string, crc parsers.CRCValidationMode, write func(io
 		return fmt.Errorf("write %q: %w", output, err)
 	}
 	return nil
+}
+
+// writeTimeline writes the timeline that the page plays, on one line, because
+// its long lists of numbers would take most of the file when indented.
+func writeTimeline(w io.Writer, match *timeline.Timeline) error {
+	data, err := json.Marshal(match)
+	if err != nil {
+		return fmt.Errorf("encode JSON: %w", err)
+	}
+	_, err = w.Write(append(data, '\n'))
+	return err
 }
 
 // writeVideo shows the progress on a terminal, because it can take minutes.
@@ -161,17 +176,19 @@ func stopSignals() []os.Signal {
 
 const castHelp = `Usage: rocket cast [options] <replay-file|latest|position|name>
 
-Write a web page that plays the match from above or in 3D, or a video of it in
-3D. The page is one file that works offline. Videos need Chrome, Edge, Chromium,
-Brave or Firefox, which runs without a window.
+Write a web page that plays the match from above or in 3D, a video of it in 3D,
+or the match's playback timeline as JSON. The page is one file that works
+offline. Videos need Chrome, Edge, Chromium, Brave or Firefox, which runs
+without a window.
 
 Options (must precede the file or selector):
-  --format html|mp4             Write a web page or a video (default: html)
+  --format html|mp4|json        Write a web page, a video, or the timeline
+                                (default: html)
   --quality low|medium|high|ultra
                                 Quality of a video (default: high)
   -o file                       File to write, replacing an existing one
-                                (default: the replay's name with .html or .mp4,
-                                in the current directory)
+                                (default: the replay's name with .html, .mp4
+                                or .json, in the current directory)
   --crc always|never|on-error   CRC validation (default: always)
   --dir directory               Library override (then ROCKET_REPLAY_DIR, then discovery)
   --help                        Show this help
@@ -179,4 +196,5 @@ Options (must precede the file or selector):
 Example: rocket cast match.replay
          rocket cast -o final.html latest
          rocket cast --format mp4 --quality high match.replay
+         rocket cast --format json match.replay
 `

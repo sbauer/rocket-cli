@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,12 +24,14 @@ func TestCast(t *testing.T) {
 		{"default name", []string{"match.replay"}, 0, "match.html", "Wrote match.html\n"},
 		{"chosen name", []string{"-o", "final.html", "match.replay"}, 0, "final.html", "Wrote final.html\n"},
 		{"selector", []string{"--dir", ".", "latest"}, 0, "match.html", "Wrote match.html\n"},
+		{"timeline", []string{"--format", "json", "match.replay"}, 0, "match.json", "Wrote match.json\n"},
 		{"no arguments", nil, 2, "", "exactly one"},
 		{"two replays", []string{"match.replay", "match.replay"}, 2, "", "exactly one"},
 		{"invalid crc", []string{"--crc", "sometimes", "match.replay"}, 2, "", "invalid --crc"},
 		{"invalid format", []string{"--format", "avi", "match.replay"}, 2, "", "invalid --format"},
 		{"invalid quality", []string{"--format", "mp4", "--quality", "best", "match.replay"}, 2, "", "invalid --quality"},
 		{"quality of a page", []string{"--quality", "high", "match.replay"}, 2, "", "add --format mp4"},
+		{"quality of a timeline", []string{"--format", "json", "--quality", "high", "match.replay"}, 2, "", "add --format mp4"},
 		{"no browser", []string{"--format", "mp4", "match.replay"}, 1, "", "ROCKET_BROWSER"},
 		{"missing replay", []string{"./missing.replay"}, 1, "", "missing.replay"},
 		{"not a replay", []string{"match.txt"}, 1, "", "match.txt"},
@@ -71,11 +74,59 @@ func TestCast(t *testing.T) {
 				t.Error("the replay changed")
 			}
 			if tt.output != "" {
-				page, err := os.ReadFile(filepath.Clean(tt.output))
-				if err != nil || !bytes.Contains(page, []byte("Drogings")) || !bytes.Contains(page, []byte("<title>match")) {
-					t.Errorf("the page does not show the match (%v)", err)
+				written, err := os.ReadFile(filepath.Clean(tt.output))
+				shown := bytes.Contains(written, []byte("Drogings"))
+				if filepath.Ext(tt.output) == ".html" {
+					shown = shown && bytes.Contains(written, []byte("<title>match"))
+				} else {
+					shown = shown && json.Valid(written)
+				}
+				if err != nil || !shown {
+					t.Errorf("%s does not have the match (%v)", tt.output, err)
 				}
 			}
 		})
+	}
+}
+
+// The JSON is the timeline that the page plays, so that the two always agree.
+func TestCastTimelineIsThePagesTimeline(t *testing.T) {
+	fixture, err := os.ReadFile(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("match.replay", fixture, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"html", "json"} {
+		var out, errOut bytes.Buffer
+		if code := Run([]string{"cast", "--format", format, "match.replay"}, &out, &errOut); code != 0 {
+			t.Fatalf("%s: exit = %d; stderr: %s", format, code, &errOut)
+		}
+	}
+	page, err := os.ReadFile("match.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("match.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasSuffix(data, []byte("}\n")) || bytes.Count(data, []byte("\n")) != 1 {
+		t.Errorf("the timeline is not one line of JSON")
+	}
+	embedded := `<script id="timeline" type="application/json">` + strings.TrimSuffix(string(data), "\n") + `</script>`
+	if !strings.Contains(string(page), embedded) {
+		t.Error("the page plays another timeline")
+	}
+	var timeline struct {
+		Version int `json:"version"`
+		Tracks  []struct {
+			Kind string `json:"kind"`
+		} `json:"tracks"`
+	}
+	if err := json.Unmarshal(data, &timeline); err != nil || timeline.Version != 1 || len(timeline.Tracks) == 0 {
+		t.Errorf("timeline version %d with %d tracks (%v)", timeline.Version, len(timeline.Tracks), err)
 	}
 }
