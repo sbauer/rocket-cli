@@ -66,7 +66,11 @@ func cast(args []string, stdout, stderr io.Writer) error {
 	write := func(w io.Writer, match *timeline.Timeline) error { return page.Write(w, name, match) }
 	switch *format {
 	case "mp4":
-		write = func(w io.Writer, match *timeline.Timeline) error { return writeVideo(w, match, *quality, stderr) }
+		progress := stderr
+		if *output == "-" {
+			progress = io.Discard // Only diagnostics go to stderr then.
+		}
+		write = func(w io.Writer, match *timeline.Timeline) error { return writeVideo(w, match, *quality, progress) }
 	case "json":
 		write = writeTimeline
 	}
@@ -105,7 +109,13 @@ func fileTarget(name string) castTarget {
 }
 
 func stdoutTarget(stdout io.Writer) castTarget {
-	return func(_ os.FileInfo, write func(io.Writer) error) error {
+	return func(input os.FileInfo, write func(io.Writer) error) error {
+		// Stdout can be the replay, such as with >> match.replay.
+		if file, ok := stdout.(*os.File); ok {
+			if opened, err := file.Stat(); err == nil && os.SameFile(opened, input) {
+				return fmt.Errorf("the output would overwrite the replay %q", input.Name())
+			}
+		}
 		if err := write(stdout); err != nil {
 			return fmt.Errorf("write to stdout: %w", err)
 		}

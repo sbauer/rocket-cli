@@ -11,9 +11,10 @@ replaced only once the new one is completely written. The command refuses to
 replace the replay itself.
 
 With `-o -`, the page, video or [timeline](#timeline-json) goes to stdout
-instead of a file, and nothing is written to stderr unless there is an error.
-A page or timeline goes out only once it is complete; a video goes out while it
-is made. Use `-o ./-` for a file named `-`.
+instead of a file. Then stderr gets only diagnostics, without the name of a file
+or the progress of a video. A page or timeline goes out only once it is
+complete; a video goes out while it is made. The command refuses a stdout that
+leads to the replay itself. Use `-o ./-` for a file named `-`.
 
 ## What it shows
 

@@ -169,8 +169,23 @@ func TestCastToStdout(t *testing.T) {
 			}
 		})
 	}
+	// Stdout can lead to the replay, which stays as it is.
+	replay, err := os.OpenFile("match.replay", os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	var errOut bytes.Buffer
+	if code := Run([]string{"cast", "--format", "json", "-o", "-", "match.replay"}, replay, &errOut); code != 1 ||
+		!strings.Contains(errOut.String(), "overwrite the replay") {
+		t.Errorf("exit = %d; stderr: %q", code, &errOut)
+	}
+	if content, err := os.ReadFile("match.replay"); err != nil || !bytes.Equal(content, fixture) {
+		t.Error("the replay changed")
+	}
 	// Nothing is written unless the whole output can be made.
-	var out, errOut bytes.Buffer
+	var out bytes.Buffer
+	errOut.Reset()
 	if code := Run([]string{"cast", "--format", "json", "-o", "-", "missing.replay"}, &out, &errOut); code != 1 || out.Len() != 0 {
 		t.Errorf("exit = %d with %d bytes on stdout", code, out.Len())
 	}
