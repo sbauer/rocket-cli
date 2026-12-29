@@ -10,6 +10,13 @@ selector](../README.md#replay-library) as with `summary`. An existing page is
 replaced only once the new one is completely written. The command refuses to
 replace the replay itself.
 
+With `-o -`, the page, video or [timeline](#timeline-json) goes to stdout
+instead of a file. Then stderr gets only diagnostics, without the name of a file
+or the progress of a video. Nothing goes out until the output is complete: a
+video comes once the browser has made all of it, and is copied in parts instead
+of being kept in memory. The command refuses a stdout that leads to the replay
+itself. Use `-o ./-` for a file named `-`.
+
 ## What it shows
 
 - Blue defends the left goal and orange the right one. In Hoops, circles show the
@@ -70,6 +77,59 @@ computer. Set `ROCKET_BROWSER` to the program of a browser to choose it.
 How long it takes depends on the graphics card. `high` takes about half as long
 as the match on an Apple silicon Mac.
 
+## Timeline JSON
+
+`rocket cast --format json match.replay` writes `match.json`: the timeline that
+the page plays, as one line of JSON and a newline. Add `-o -` to write it to
+stdout, for example to pipe it to another program. It is the same data as in the
+page, so the movement, score, clock and events always agree with it. Options and
+file handling are the same as for a page.
+
+```json
+{"version":1,"map":"EuroStadium_P","duration":51640,"players":[{"name":"Player 1","team":0}],
+ "tracks":[{"kind":"car","player":0,"team":0,"end":51640,"t":[0,35],"p":[0,-4608,17,0,-4600,17],
+ "q":[0,0,707,707,0,0,707,707],"v":[0,0,0,0,230,0]}],
+ "score":[{"t":0,"blue":0,"orange":0}],"clock":[{"t":0,"seconds":300,"overtime":false}],
+ "countdown":[],"phases":[],"boost":[],"stats":[],"goals":[],"demos":[],"cuts":[]}
+```
+
+(Shortened and wrapped here.)
+
+- `version` is the format of the timeline, now 1. Refuse a version you don't
+  know, and ignore fields you don't know.
+- Times are whole milliseconds of playback, from 0 to `duration`. Playback
+  leaves out what the recording skips, such as goal replays; `cuts` lists those
+  points.
+- `map` is the arena's name in the game, such as `EuroStadium_P`.
+- `players` have the `name` and the last known `team` of each player. Other
+  entries refer to a player by its index in `players`. `team` is 0 for blue and
+  1 for orange, and `null` if not known.
+- Each track is the uninterrupted movement of one car or ball (`kind`), with
+  `player` and `team` or `null`. It is on the field from its first time until
+  just before `end`, or until the end of the match if `end` is `duration`. `t`
+  has the times, and `p`, `v` and `q` have three positions (X, Y, Z in Unreal
+  units), three velocities (in units per second) and four rotation components
+  (an X, Y, Z, W quaternion times 1000) for each time.
+- `score`, `clock`, `countdown`, `phases`, `boost` and `stats` are changes in
+  time order, and each holds until the next one. Each entry has its time in `t`:
+  - `score`: `blue` and `orange`.
+  - `clock`: `seconds` and `overtime`. In overtime it counts up.
+  - `countdown`: the `number` shown before a kickoff, such as 3, 2 or 1, and 0
+    when it starts.
+  - `phases`: the game's own `name` for that stage, such as `Countdown`, `Active`
+    or `PostGoalScored`.
+  - `boost`: `player`, `amount` from 0 to 100 with one decimal, and whether it is
+    `active`: then it changes gradually to the player's next amount.
+  - `stats`: `player`, with `score`, `goals`, `assists`, `saves` and `shots`.
+- `goals` have `t`, `team`, the scorer's `name`, and `player`, which is `null` if
+  the scorer is not in `players`. `demos` have `t`, `attacker` and `victim`.
+  `cuts` have `t` and the `skipped` milliseconds.
+- Lists are arrays, also when empty.
+
+Positions are rounded to whole units, and their times corrected by up to 0.1
+seconds. The page fills in the movement between them as described
+[below](#how-movement-is-filled-in).
+
 ## Keyboard
 
 | Key | Action |
@@ -108,4 +168,4 @@ page draws a smooth curve through all of them.
   sends the amount when it stops.
 - Demolitions are missing if the replay does not say who the attacker was.
 - As with `frames`, a replay with unsupported network data is an error, and no
-  page is written. So is a replay without movement.
+  page or file is written. So is a replay without movement.
