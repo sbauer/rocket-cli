@@ -18,6 +18,7 @@ Repository-specific guidelines for working on `rocket-cli`.
   - `go test -mod=readonly -race ./...`
   - `go build -mod=readonly ./...`
   - `node --test internal/page/*.test.js` (the page that `rocket cast` writes; needs only Node, no packages)
+- **3D scene bundle:** `internal/page/scene3d.js` is built from `internal/page/three/scene3d.src.js` with Three.js. After changing the source, run `npm install` and `npm run build` in `internal/page/three`, and commit the rebuilt bundle with it. Never edit `scene3d.js` by hand. The page must keep loading nothing from the network.
 - **Read-only CLI & parser boundaries:**
   - `rocket` inspects replays via `github.com/sbauer/go-rocket`; do not duplicate replay parsing logic in this repository, never modify input replay files, and avoid creating background cache or index files.
   - Keep SQL queries strictly read-only and enforce the 64 MiB replay input size limit (`maxReplayInputBytes`) before parsing.

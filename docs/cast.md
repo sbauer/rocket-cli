@@ -39,7 +39,8 @@ itself. Use `-o ./-` for a file named `-`.
 ## 3D
 
 The 3D button shows the same moment in 3D, with the same score, players and
-controls. It needs a browser with WebGL 2.
+controls. It needs a browser with WebGL 2, and is drawn with
+[Three.js](https://threejs.org/), which is part of the file.
 
 ![The 3D view: a car in front of the goal, seen from behind](cast-3d.png)
 
@@ -49,12 +50,19 @@ controls. It needs a browser with WebGL 2.
   demolition it waits for the next car.
 - **Free** starts from the current camera. Drag to turn it, and scroll or pinch to
   zoom. Dragging in another camera also starts it.
-- **Quality** changes the resolution, shadows, smooth edges and spectators. Auto
-  uses the best one that this computer draws smoothly.
+- **Quality** changes the resolution, shadows, smooth edges and spectators, and
+  High and Ultra make lights glow. Auto uses the best one that this computer
+  draws smoothly.
+
+The stadium has floodlights and a crowd that cheers after goals, glass walls and
+goals or Hoops rims that glow in the team colors, and the boost pads of the
+standard field.
+Cars turn their wheels and leave smoke while boosting, a fast ball leaves a
+trail, and goals and demolitions throw sparks.
 
 The stadium, cars and ball are simple shapes, not the ones from the game. The
 size of the field and goals is right, but the replay's arena and car bodies are
-not shown.
+not shown, and boost pads do not show when they are taken.
 
 ## Videos
 
@@ -74,8 +82,8 @@ nothing else. The browser draws and encodes the video without a window, with an
 empty profile of its own that is deleted afterwards. The replay stays on the
 computer. Set `ROCKET_BROWSER` to the program of a browser to choose it.
 
-How long it takes depends on the graphics card. `high` takes about half as long
-as the match on an Apple silicon Mac.
+How long it takes depends on the graphics card. `high` takes about a seventh as
+long as the match on an Apple M4 Max.
 
 ## Timeline JSON
 

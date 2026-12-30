@@ -5,7 +5,7 @@ const test = require('node:test');
 
 // In the page, the scripts share their top-level names.
 Object.assign(globalThis, require('./playback.js'), require('./field.js'), require('./renderer.js'));
-Object.assign(globalThis, require('./scene.js'));
+Object.assign(globalThis, require('./scene.js'), require('./arena.js'), require('./effects.js'));
 const { createCameras } = require('./cameras.js');
 const { createAutoQuality, createView3d } = require('./view3d.js');
 
@@ -36,30 +36,58 @@ test('the picture is not mirrored', () => {
   assert.equal(project(view, [-6000, 0, 1000], 800, 400), null);
 });
 
-// corners returns the corners of the triangles of a mesh.
-function corners(mesh) {
-  return Array.from({ length: mesh.length / 10 }, (_, i) => mesh.slice(i * 10, i * 10 + 10));
+// triangles returns the corners of the triangles of a mesh from arena.js, and the
+// normal of the side that is drawn.
+function triangles({ positions, index }) {
+  const at = (i) => positions.slice(i * 3, i * 3 + 3);
+  const result = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [at(index[i]), at(index[i + 1]), at(index[i + 2])];
+    const [u, v] = [minus(b, a), minus(c, a)];
+    const normal = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+    result.push({ corners: [a, b, c], middle: [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3), normal });
+  }
+  return result;
 }
 
 test('nothing is in the way of the ball at a goal', () => {
   const { y, goal } = STANDARD_FIELD;
-  const isNet = ([, , , , , , red, green, blue]) => red > 0.5 && green > 0.6 && blue > 0.7;
-  const frame = corners(goalMesh(STANDARD_FIELD)).filter((corner) => !isNet(corner));
-  assert.ok(frame.length > 0);
-  for (const [px, py, pz] of frame) {
-    assert.ok(Math.abs(px) >= goal.x || pz >= GOAL_HEIGHT || Math.abs(py) > goal.y, `the frame reaches into the goal at ${[px, py, pz]}`);
+  for (const side of [-1, 1]) {
+    for (const [from, to] of goalFrame(STANDARD_FIELD, side)) {
+      for (let s = 0; s <= 1; s += 0.05) {
+        const [px, , pz] = from.map((value, i) => value + (to[i] - value) * s);
+        assert.ok(Math.abs(px) - POST_RADIUS >= goal.x || pz - POST_RADIUS >= GOAL_HEIGHT, `the frame reaches into the goal at ${[px, pz]}`);
+      }
+    }
   }
-  const walls = corners(wallMesh(STANDARD_FIELD));
+  const edges = arenaEdges(STANDARD_FIELD);
   const between = [];
-  for (let i = 0; i < walls.length; i += 3) {
-    const middle = [0, 1, 2].map((axis) => (walls[i][axis] + walls[i + 1][axis] + walls[i + 2][axis]) / 3);
-    if (Math.abs(middle[0]) < goal.x && Math.abs(middle[1]) > y - 300 && middle[2] < GOAL_HEIGHT) between.push(middle);
+  for (const mesh of [arenaSweep(edges, wallProfile), arenaSweep(edges, (edge) => (edge.goal ? null : rampProfile()))]) {
+    for (const { middle } of triangles(mesh)) {
+      if (Math.abs(middle[0]) < goal.x && Math.abs(middle[1]) > y - 300 && middle[2] < GOAL_HEIGHT) between.push(middle);
+    }
   }
   assert.deepEqual(between, []);
 });
 
-test('walls face the field', () => {
-  for (const [x, y, , nx, ny] of corners(wallMesh(STANDARD_FIELD))) assert.ok(x * nx + y * ny <= 0, `${[x, y]} faces ${[nx, ny]}`);
+test('walls and ramps face the field', () => {
+  const edges = arenaEdges(STANDARD_FIELD);
+  for (const mesh of [arenaSweep(edges, wallProfile), arenaSweep(edges, (edge) => (edge.goal ? null : rampProfile()))]) {
+    for (const { middle: [x, y], normal: [nx, ny] } of triangles(mesh)) assert.ok(x * nx + y * ny < 0, `${[x, y]} faces ${[nx, ny]}`);
+    // The normals for light agree with the side that is drawn.
+    const { positions, normals, index } = mesh;
+    for (let i = 0; i < index.length; i += 3) {
+      const { normal } = triangles({ positions, index: index.slice(i, i + 3) })[0];
+      const k = index[i] * 3;
+      assert.ok(normal[0] * normals[k] + normal[1] * normals[k + 1] + normal[2] * normals[k + 2] > 0);
+    }
+  }
+  // Walls are flat, also where they meet at corners.
+  const { positions, normals, index } = arenaSweep(edges, wallProfile);
+  for (let i = 0; i < index.length; i += 3) {
+    const { normal } = triangles({ positions, index: index.slice(i, i + 3) })[0];
+    for (const corner of index.slice(i, i + 3)) close(normals.slice(corner * 3, corner * 3 + 3), normal, 1e-9);
+  }
 });
 
 test('the broadcast camera is calm, except at kickoffs', () => {
@@ -279,11 +307,13 @@ test('the free camera starts where the last one was, and stays in reach', () => 
 });
 
 test('the free camera sees the ball past the stands', () => {
-  // The shader leaves out stands that are seen from behind.
-  const stands = corners(standMesh(STANDARD_FIELD));
+  // Stands are only drawn from the front, and not where the camera is behind
+  // them, so the ball stays in sight.
+  const edges = arenaEdges(STANDARD_FIELD).map((edge) => ({ ...edge, goal: false }));
+  const stands = triangles(arenaSweep(edges, () => standSteps(STANDARD_FIELD).profile));
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  // hits returns whether a triangle is between two points.
+  // hits returns where a line between two points meets a triangle, or null.
   const hits = (from, to, [a, b, c]) => {
     const [way, ab, ac, start] = [minus(to, from), minus(b, a), minus(c, a), minus(from, a)];
     const p = cross(way, ac);
@@ -293,7 +323,7 @@ test('the free camera sees the ball past the stands', () => {
     const q = cross(start, ab);
     const v = dot(way, q) / size;
     const t = dot(ac, q) / size;
-    return u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < 1;
+    return u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < 1 ? from.map((value, i) => value + way[i] * t) : null;
   };
   let behind = 0;
   const ball = [0, 0, 92];
@@ -306,39 +336,52 @@ test('the free camera sees the ball past the stands', () => {
         cameras.turn(turn, down);
         cameras.zoom(zoom);
         const { eye } = cameras.at('free', 0);
-        for (let i = 0; i < stands.length; i += 3) {
-          const normal = stands[i].slice(3, 6);
-          if (!hits(eye, ball, [0, 1, 2].map((k) => stands[i + k].slice(0, 3)))) continue;
+        for (const { corners: triangle, normal } of stands) {
+          const hit = hits(eye, ball, triangle);
+          if (!hit) continue;
           behind++;
-          assert.ok(dot(normal, minus(eye, stands[i])) < 0, `the stands hide the ball from ${eye}`);
+          assert.ok(dot(normal, minus(eye, triangle[0])) < 0 || seenFromBehind(STANDARD_FIELD, eye, hit), `the stands hide the ball from ${eye}`);
         }
       }
     }
   }
   assert.ok(behind > 0);
-  // All of them face the field.
-  for (const [x, y, , nx, ny] of stands) assert.ok(x * nx + y * ny < 0, `${[x, y]} faces ${[nx, ny]}`);
+  // Cameras above the stands still see all of them, and ones in them do not.
+  assert.equal(seenFromBehind(STANDARD_FIELD, [0, -7000, 2500], [0, -6000, 700]), false);
+  assert.equal(seenFromBehind(STANDARD_FIELD, [-5000, 7000, 3000], [-4000, 6000, 700]), false);
+  assert.equal(seenFromBehind(STANDARD_FIELD, [0, -13000, 2500], [0, -6000, 700]), true);
+  assert.equal(seenFromBehind(STANDARD_FIELD, [0, -8000, 800], [0, -6200, 700]), true);
+  // None of them faces away from the field.
+  for (const { middle: [x, y], normal: [nx, ny] } of stands) assert.ok(x * nx + y * ny < 1e-9, `${[x, y]} faces ${[nx, ny]}`);
 });
 
 test('the trail of the ball has no gaps', () => {
-  // The ball passes the camera closely, bounces, and also comes straight at it.
-  for (const [from, velocity, eye] of [
-    [[-300, -900, 200], [900, 3000, -300], [0, 0, 150]],
-    [[0, -2000, 100], [0, 3000, 0], [0, 500, 100]],
-  ]) {
+  // The ball passes the camera closely, bounces, comes straight at it, and goes
+  // as fast as a ball can.
+  for (const [from, velocity] of [[[-300, -900, 200], [900, 3000, -300]], [[0, -2000, 100], [0, 3000, 0]], [[0, -3000, 100], [0, 6000, 0]]]) {
     const ball = track('ball', null, from, velocity, 0, 1000);
     for (let i = 0; i < ball.t.length; i++) ball.p[i * 3 + 2] = Math.abs(ball.p[i * 3 + 2] - 150) + 93;
-    for (let time = 100; time <= 1000; time += 20) {
-      const lights = [];
-      addTrail(lights, { track: ball, position: poseAt(ball, time).position }, time, eye);
-      assert.ok(lights.length > 0 && lights.every(Number.isFinite));
-      const points = corners(lights).map((corner) => corner.slice(0, 3));
-      for (let i = 6; i < points.length; i += 6) {
-        // Each piece starts with the corners that the one before it ended with.
-        close([...points[i], ...points[i + 1]], [...points[i - 1], ...points[i - 2]]);
+    for (let time = 400; time <= 1000; time += 20) {
+      const points = trailPoints({ track: ball }, time);
+      assert.ok(points.length > 0);
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]];
+        assert.ok([...a.position, a.alpha, a.size].every(Number.isFinite));
+        // Each glow overlaps the next one.
+        assert.ok(Math.hypot(...minus(a.position, b.position)) < 0.75 * Math.min(a.size, b.size), `a gap at ${time} ms`);
       }
     }
   }
+  // A slow ball has none.
+  assert.deepEqual(trailPoints({ track: track('ball', null, [0, 0, 93], [500, 0, 0], 0, 1000) }, 800), []);
+  // A ball that is put somewhere else has none from before the jump, nor from
+  // the jump itself.
+  const moved = track('ball', null, [0, 0, 93], [3000, 0, 0], 0, 1000);
+  for (let i = 0; i < moved.t.length; i++) if (moved.t[i] >= 600) moved.p[i * 3 + 1] += 3000;
+  for (const time of [603, 640, 800]) {
+    for (const point of trailPoints({ track: moved }, time)) assert.ok(point.position[1] > 2000, `${point.position} at ${time} ms is from before the jump`);
+  }
+  assert.ok(trailPoints({ track: moved }, 800).length > 0);
 });
 
 test('the automatic quality follows the speed of the computer', () => {
@@ -395,25 +438,17 @@ test('the automatic quality follows the speed of the computer', () => {
   }
 });
 
-// fakeGL has a graphics card on which framebuffers up to a size work.
-function fakeGL(canvas, largest, largestShadow) {
-  let shadow = null; // The size of the shadow map, while its framebuffer is bound.
-  const values = {
-    MAX_SAMPLES: 4, MAX_RENDERBUFFER_SIZE: 2048, MAX_VIEWPORT_DIMS: [4096, 4096], NO_ERROR: 0, FRAMEBUFFER_COMPLETE: 1, ACTIVE_UNIFORMS: 0,
-    getError: () => 0,
-    getParameter: (value) => value,
-    getProgramParameter: (_, value) => (value === 0 ? 0 : true),
-    texStorage2D: (target, levels, format, size) => { shadow = size; },
-    createRenderbuffer: () => { shadow = null; },
-    checkFramebufferStatus: () => ((shadow === null ? canvas.width * canvas.height <= largest : shadow <= largestShadow) ? 1 : 2),
-  };
-  return new Proxy(values, {
-    get: (target, name) => {
-      if (name === 'drawingBufferWidth') return canvas.width;
-      if (name === 'drawingBufferHeight') return canvas.height;
-      return name in target ? target[name] : () => ({});
+// fakeScene draws on a graphics card with enough memory for pictures up to a
+// number of pixels and for shadow maps up to a size.
+function fakeScene(canvas, largest = Infinity, largestShadow = Infinity) {
+  return {
+    maxSize: 2048,
+    resize(width, height, quality) {
+      canvas.width = width;
+      return width * height <= largest && quality.shadow <= largestShadow;
     },
-  });
+    render: () => new Float32Array(16),
+  };
 }
 
 test('too little memory for a quality leads to a lower one, or back to 2D', () => {
@@ -423,8 +458,7 @@ test('too little memory for a quality leads to a lower one, or back to 2D', () =
   globalThis.createTags = () => ({ resize() {}, draw() {} });
   const setup = (value, largest, largestShadow = Infinity) => {
     const scene = { width: 0, height: 0 };
-    const gl = fakeGL(scene, largest, largestShadow);
-    scene.getContext = () => gl;
+    globalThis.createScene = (canvas) => fakeScene(canvas, largest, largestShadow);
     const names = { clientWidth: 1600, clientHeight: 900, style: {}, addEventListener() {}, getContext: () => ({ setTransform() {} }) };
     const camera = { value: 'broadcast', append() {}, addEventListener() {} };
     const quality = { value, options: [{}], addEventListener() {} };
@@ -446,27 +480,20 @@ test('without everything it needs there is no 3D view', (t) => {
   globalThis.createCameras = createCameras;
   globalThis.createTags = () => ({ resize() {}, draw() {} });
   const logged = t.mock.method(console, 'error', () => {}).mock;
-  const create = (broken, context = {}) => {
+  const create = (make, context = {}) => {
+    globalThis.createScene = make;
     const scene = { width: 0, height: 0 };
-    const gl = broken && Object.assign(fakeGL(scene, Infinity, Infinity), broken);
-    scene.getContext = () => gl;
     const names = { style: {}, addEventListener() {}, getContext: () => context };
     const camera = { value: 'broadcast', append() {}, addEventListener() {} };
     return createView3d({ scene, names, camera, quality: { value: 'high', options: [{}], addEventListener() {} } }, timelineOf([]), () => {}, () => {});
   };
-  assert.notEqual(create({}), null);
-  assert.equal(create(null), null);
-  assert.equal(create({}, null), null);
+  assert.notEqual(create(fakeScene), null);
+  assert.equal(create(() => null), null);
+  assert.equal(create(fakeScene, null), null);
   assert.equal(logged.callCount(), 0);
   // The reason is only known here, so it is logged.
-  assert.equal(create({ getShaderParameter: () => false, getShaderInfoLog: () => 'cannot compile' }), null);
+  assert.equal(create(() => { throw new Error('cannot compile'); }), null);
   assert.equal(logged.calls[0].arguments[0].message, 'cannot compile');
-  assert.equal(create({ getProgramParameter: () => false, getProgramInfoLog: () => 'cannot link' }), null);
-  assert.equal(logged.calls[1].arguments[0].message, 'cannot link');
-  // Reading an error clears it.
-  let error = 0;
-  assert.equal(create({ bufferData: () => { error = 1285; }, getError: () => [error, error = 0][0] }), null);
-  assert.match(logged.calls[2].arguments[0].message, /1285/);
 });
 
 test('only the main button turns the camera', () => {
@@ -477,7 +504,7 @@ test('only the main button turns the camera', () => {
   // drag sends events and returns how often the view was drawn after the last one.
   const drag = (events) => {
     const scene = { width: 0, height: 0 };
-    scene.getContext = () => fakeGL(scene, Infinity, Infinity);
+    globalThis.createScene = fakeScene;
     const listeners = {};
     const names = { style: {}, addEventListener: (type, listener) => { listeners[type] = listener; }, setPointerCapture() {}, getContext: () => ({}) };
     const camera = { value: 'broadcast', append() {}, addEventListener() {} };
