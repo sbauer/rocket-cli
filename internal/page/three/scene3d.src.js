@@ -754,7 +754,9 @@ function createCars(world) {
         angle += moved[0] * f[0] + moved[1] * f[1] + moved[2] * f[2];
       }
       spins.set(state.track, { time, position: state.position, angle });
-      for (const wheel of entry.wheels) wheel.rotation.y = (wheel.scale.y < 0 ? -angle : angle) / wheel.userData.radius;
+      // The mirror of the left wheels is applied before their turn, so all turn
+      // the same way.
+      for (const wheel of entry.wheels) wheel.rotation.y = angle / wheel.userData.radius;
 
       const on = boosting(state.player, time);
       entry.flame.visible = on;
