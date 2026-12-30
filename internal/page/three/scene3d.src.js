@@ -1,11 +1,11 @@
 // A prototype of the 3D scene with Three.js. It replaces createScene from
 // scene.js, keeps its interface, and uses the page's other scripts: poseAt and
 // lastAt from playback.js, fieldOf from field.js, axes, teamName and BALL_RADIUS
-// from renderer.js, and viewMatrix and GOAL_HEIGHT from scene.js.
+// from renderer.js, and viewMatrix, GOAL_HEIGHT and carMesh from scene.js.
 //
 // Everything is in Unreal units, which are left-handed. The world is mirrored
 // along Y so that Three.js, which is right-handed, shows it the same way.
-/* global poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, GOAL_HEIGHT */
+/* global poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, GOAL_HEIGHT, carMesh */
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -678,63 +678,57 @@ function environmentScene() {
 
 // Cars.
 
+// carParts takes the car of the classic scene, from carMesh in scene.js, and
+// sorts its triangles by what they are made of. Its wheels are left out, since
+// these turn.
 function carParts() {
-  const merge = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)));
-  const extrude = (points, width, bevel) => {
-    const shape = new THREE.Shape(points.map(([x, z]) => new THREE.Vector2(x, z)));
-    const geometry = new THREE.ExtrudeGeometry(shape, {
-      depth: width, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 4,
-    });
-    geometry.rotateX(Math.PI / 2);
-    geometry.translate(0, width / 2, 0);
+  const buckets = { paint: [], dark: [], glass: [], head: [] };
+  const corners = carMesh();
+  for (let i = 0; i < corners.length; i += 30) {
+    const [r, g, b, a] = corners.slice(i + 6, i + 10);
+    let bucket = null;
+    if (a === 1) bucket = 'paint';
+    else if (r === 1) bucket = 'head';
+    else if (Math.abs(r - 0.1) < 1e-6) bucket = 'glass';
+    else if (Math.abs(r - 0.09) < 1e-6) bucket = 'dark';
+    if (!bucket) continue;
+    for (let k = 0; k < 3; k++) buckets[bucket].push(corners.slice(i + k * 10, i + k * 10 + 6));
+  }
+  const geometryOf = (list) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap((c) => c.slice(0, 3)), 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(list.flatMap((c) => c.slice(3, 6)), 3));
     return geometry;
   };
-  const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-
-  const paint = merge([
-    extrude([[-58, -7], [58, -7], [64, -3], [63, 1], [44, 6], [16, 9], [-40, 10], [-56, 10], [-60, 6], [-60, -3]], 74, 4),
-    box(12, 78, 2.5, -55, 0, 19),
-  ]);
-  const stripe = merge([
-    box(46, 9, 1, 28, 0, 8.6).rotateY(-0.1),
-    box(36, 9, 1, -48, 0, 13.2),
-  ]);
-  const dark = merge([
-    box(104, 80, 5, 4, 0, -8),
-    box(6, 66, 8, 63, 0, -4),
-    box(4, 4, 9, -55, 26, 14), box(4, 4, 9, -55, -26, 14),
-    new THREE.CylinderGeometry(7, 8, 9, 16).rotateZ(Math.PI / 2).translate(-63, 0, 3),
-  ]);
-  const glass = extrude([[26, 8], [4, 19], [-28, 20.5], [-46, 11], [-48, 8]], 58, 3);
-  const head = merge([box(3, 13, 4, 64, 27, 1.5), box(3, 13, 4, 64, -27, 1.5)]);
-  const tail = merge([box(2, 15, 3, -63.5, 29, 6), box(2, 15, 3, -63.5, -29, 6)]);
-  const tire = new THREE.CylinderGeometry(15.5, 15.5, 12, 28);
-  const rim = merge([
-    new THREE.CylinderGeometry(9.5, 9.5, 12.6, 20),
-    ...[0, 1, 2, 3, 4].map((k) => box(2.2, 1.5, 18, 0, 6.6, 0).rotateY((k * 2 * Math.PI) / 5)),
-  ]);
-  const flame = new THREE.ConeGeometry(9, 80, 16, 1, true).rotateZ(Math.PI / 2).translate(-108, 0, 3);
-  const core = new THREE.ConeGeometry(5, 46, 12, 1, true).rotateZ(Math.PI / 2).translate(-90, 0, 3);
-  return { paint, stripe, dark, glass, head, tail, tire, rim, flame, core };
+  const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z).toNonIndexed().deleteAttribute('uv');
+  const dark = mergeGeometries([geometryOf(buckets.dark),
+    new THREE.CylinderGeometry(7, 8, 8, 16).rotateZ(Math.PI / 2).translate(-62, 0, 2).toNonIndexed().deleteAttribute('uv')]);
+  const tail = mergeGeometries([box(2, 14, 3, -60.6, 26, 6), box(2, 14, 3, -60.6, -26, 6)]);
+  const tires = Object.fromEntries([14, 16].map((r) => [r, new THREE.CylinderGeometry(r, r, 16, 28)]));
+  const rims = Object.fromEntries([14, 16].map((r) => [r, mergeGeometries([
+    new THREE.CylinderGeometry(r * 0.6, r * 0.6, 16.8, 20).toNonIndexed(),
+    ...[0, 1, 2, 3, 4].map((k) => new THREE.BoxGeometry(2.2, 1.5, r * 1.15).translate(0, 8.6, 0).rotateY((k * 2 * Math.PI) / 5).toNonIndexed()),
+  ])]));
+  const flame = new THREE.ConeGeometry(9, 80, 16, 1, true).rotateZ(Math.PI / 2).translate(-106, 0, 2);
+  const core = new THREE.ConeGeometry(5, 46, 12, 1, true).rotateZ(Math.PI / 2).translate(-88, 0, 2);
+  return { paint: geometryOf(buckets.paint), dark, glass: geometryOf(buckets.glass), head: geometryOf(buckets.head), tail, tires, rims, flame, core };
 }
 
-const WHEELS = [[38, 40, 'front'], [38, -40, 'front'], [-38, 40, 'back'], [-38, -40, 'back']];
+// Where the wheels of the classic car are, with their sizes.
+const WHEELS = [[38, 37, 14], [38, -37, 14], [-36, 37, 16], [-36, -37, 16]];
 
 function createCars(world) {
   const parts = carParts();
   const paints = Object.fromEntries(Object.entries(PAINT).map(([team, color]) => [team, new THREE.MeshPhysicalMaterial({
     color, metalness: 0.15, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.7,
   })]));
-  const stripes = Object.fromEntries(Object.entries(PAINT).map(([team, color]) => [team, new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.65), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08,
-  })]));
   const flames = Object.fromEntries(Object.entries(GLOW).map(([team, color]) => [team, new THREE.MeshBasicMaterial({
-    color: color.clone().lerp(new THREE.Color(1, 0.8, 0.4), 0.5).multiplyScalar(2.5), transparent: true, opacity: 0.85,
+    color: color.clone().lerp(new THREE.Color(1, 0.8, 0.4), 0.5).multiplyScalar(1.5), transparent: true, opacity: 0.8,
     blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
   })]));
-  const coreMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 5.4, 4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const coreMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.3, 1.7), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const dark = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.6, metalness: 0.3 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x0a1016, roughness: 0.05, metalness: 0.9, envMapIntensity: 2 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x101a24, roughness: 0.04, metalness: 0.8, envMapIntensity: 1.6 });
   const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.3, 2.1), toneMapped: false });
   const tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.06, 0.04), toneMapped: false });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.92 });
@@ -756,7 +750,6 @@ function createCars(world) {
       return m;
     };
     const body = mesh(parts.paint, paints.none);
-    const stripe = mesh(parts.stripe, stripes.none);
     mesh(parts.dark, dark);
     mesh(parts.glass, glass);
     mesh(parts.head, head).castShadow = false;
@@ -764,19 +757,20 @@ function createCars(world) {
     const flame = new THREE.Mesh(parts.flame, flames.none);
     const core = new THREE.Mesh(parts.core, coreMaterial);
     car.add(flame, core);
-    const wheels = WHEELS.map(([x, y]) => {
+    const wheels = WHEELS.map(([x, y, radius]) => {
       const wheel = new THREE.Group();
-      wheel.position.set(x, y, 15.5 - WHEEL_HEIGHT);
-      const t = new THREE.Mesh(parts.tire, rubber);
+      wheel.position.set(x, y, radius - WHEEL_HEIGHT - 0.5);
+      wheel.userData.radius = radius;
+      const t = new THREE.Mesh(parts.tires[radius], rubber);
       t.castShadow = true;
       t.customDepthMaterial = depthBoth;
-      wheel.add(t, new THREE.Mesh(parts.rim, metal));
+      wheel.add(t, new THREE.Mesh(parts.rims[radius], metal));
       if (y < 0) wheel.scale.y = -1;
       car.add(wheel);
       return wheel;
     });
     world.add(car);
-    return { car, body, stripe, flame, core, wheels };
+    return { car, body, flame, core, wheels };
   }
 
   function update(list, camera, time, boosting) {
@@ -787,7 +781,6 @@ function createCars(world) {
       if (!state) return;
       const team = teamName(state.team);
       entry.body.material = paints[team];
-      entry.stripe.material = stripes[team];
       entry.flame.material = flames[team];
       const turned = axes(state.rotation);
       const scale = camera.carScale || 1;
@@ -807,10 +800,10 @@ function createCars(world) {
       let angle = last.angle;
       if (gap > 0 && gap < 250) {
         const moved = state.position.map((v, k) => v - last.position[k]);
-        angle += (moved[0] * f[0] + moved[1] * f[1] + moved[2] * f[2]) / 15.5;
+        angle += moved[0] * f[0] + moved[1] * f[1] + moved[2] * f[2];
       }
       spins.set(state.track, { time, position: state.position, angle });
-      for (const wheel of entry.wheels) wheel.rotation.y = wheel.scale.y < 0 ? -angle : angle;
+      for (const wheel of entry.wheels) wheel.rotation.y = (wheel.scale.y < 0 ? -angle : angle) / wheel.userData.radius;
 
       const on = boosting(state.player, time);
       entry.flame.visible = on;
@@ -955,7 +948,7 @@ function createEffects(world) {
         const r = seeded(Math.round(t / SMOKE_STEP) * 31 + (car.player || 0) * 7)();
         const p = pose.position.map((v, i) => v - forward[i] * (72 + age * 30) + (r - 0.5) * 30 * age);
         mixed.copy(white).lerp(team, Math.min(1, age * 4)).multiplyScalar(1.4);
-        add(p, mixed, (1 - age) ** 2 * 0.3, 22 + age * 60);
+        add(p, mixed, (1 - age) ** 2 * 0.18, 20 + age * 55);
       }
     }
 
@@ -988,7 +981,7 @@ function createEffects(world) {
         const flat = Math.sqrt(1 - z * z);
         const out = reach * speed * (1 - (1 - s) ** 3);
         add([at[0] + Math.cos(a) * flat * out, at[1] + Math.sin(a) * flat * out, Math.max(10, at[2] + Math.abs(z) * out * 0.8 - s * s * 300)],
-          i % 5 ? color : white, (1 - s) ** 1.5 * 1.4, 18 + 40 * (1 - s) * (0.5 + random()));
+          i % 5 ? color : white, (1 - s) ** 2 * 0.7, 14 + 30 * (1 - s) * (0.5 + random()));
       }
     };
     for (const demo of state.demos) {
@@ -996,7 +989,7 @@ function createEffects(world) {
     }
     if (state.goal) {
       const at = scoredAt(state.goal);
-      if (at) burst(at, time - state.goal.t, 2400, 1800, GLOW[teamName(state.goal.team)].clone().multiplyScalar(3), 1400, Math.round(state.goal.t));
+      if (at) burst(at, time - state.goal.t, 2400, 1800, GLOW[teamName(state.goal.team)].clone().multiplyScalar(2.2), 900, Math.round(state.goal.t));
     }
 
     geometry.setDrawRange(0, count);
