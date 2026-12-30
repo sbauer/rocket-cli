@@ -55,7 +55,8 @@ controls. It needs a browser with WebGL 2, and is drawn with
   draws smoothly.
 
 The stadium has floodlights and a crowd that cheers after goals, glass walls and
-goals that glow in the team colors, and the boost pads of the standard field.
+goals or Hoops rims that glow in the team colors, and the boost pads of the
+standard field.
 Cars turn their wheels and leave smoke while boosting, a fast ball leaves a
 trail, and goals and demolitions throw sparks.
 

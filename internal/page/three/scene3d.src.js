@@ -8,7 +8,7 @@
 // along Y so that Three.js, which is right-handed, shows it the same way.
 /* global behindStands, poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, carMesh,
    BOOST_PADS, CEILING, GOAL_HEIGHT, POST_RADIUS, RAMP, arenaEdges, arenaSweep, crowdSpots, fieldCorners, floodlightSpots,
-   goalFrame, goalNets, rampProfile, seededRandom, standSteps, wallProfile,
+   goalFrame, goalNets, hoopRim, rampProfile, seededRandom, standSteps, wallProfile,
    TEAM_GLOW, demoSparks, goalSparks, smokePoints, trailPoints */
 
 import * as THREE from 'three';
@@ -97,7 +97,10 @@ function createScene3d(canvas, timeline) {
         }
         if (object.userData.crowd) object.visible = quality.crowd > 0;
       });
-      if (composer) composer.dispose();
+      if (composer) {
+        for (const pass of composer.passes) pass.dispose();
+        composer.dispose();
+      }
       // Light brighter than white needs more than 8 bits, if the graphics card
       // can draw into that.
       const precise = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
@@ -113,7 +116,23 @@ function createScene3d(canvas, timeline) {
     }
     composer.setPixelRatio(1);
     composer.setSize(width, height);
-    return gl.getError() === gl.NO_ERROR && gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
+    return allocated() && gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
+  }
+
+  // allocated makes the graphics card hold every picture that a frame draws
+  // into, and returns whether it could.
+  function allocated() {
+    const targets = [composer.renderTarget1, composer.renderTarget2];
+    if (bloom.enabled) targets.push(bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical);
+    let complete = true;
+    for (const target of targets) {
+      renderer.setRenderTarget(target);
+      complete &&= gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    }
+    renderer.setRenderTarget(null);
+    // Shadow maps are only made when a frame is drawn.
+    if (complete) composer.render();
+    return complete && gl.getError() === gl.NO_ERROR;
   }
 
   function render(state, camera) {
@@ -234,6 +253,16 @@ function arena(field) {
   if (field.goal) {
     group.add(goal(field, -1, 'blue'));
     group.add(goal(field, 1, 'orange'));
+  }
+  if (field.rim) {
+    for (const [side, team] of [[-1, 'blue'], [1, 'orange']]) {
+      const { center, radius, thickness } = hoopRim(field, side);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, thickness, 12, 96),
+        new THREE.MeshStandardMaterial({ color: 0xe8eef5, metalness: 0.6, roughness: 0.25, emissive: GLOW[team], emissiveIntensity: 1.6 }));
+      rim.position.set(...center);
+      rim.castShadow = true;
+      group.add(rim);
+    }
   }
   return group;
 }
@@ -601,7 +630,14 @@ function carParts() {
     else if (Math.abs(r - 0.1) < 1e-6) bucket = 'glass';
     else if (Math.abs(r - 0.09) < 1e-6) bucket = 'dark';
     if (!bucket) continue;
-    for (let k = 0; k < 3; k++) buckets[bucket].push(corners.slice(i + k * 10, i + k * 10 + 6));
+    const triangle = [0, 1, 2].map((k) => corners.slice(i + k * 10, i + k * 10 + 6));
+    // Only the front of each triangle is drawn, so it must face its normal.
+    const [p, q, o] = triangle;
+    const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const v = [o[0] - p[0], o[1] - p[1], o[2] - p[2]];
+    const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    if (face[0] * p[3] + face[1] * p[4] + face[2] * p[5] < 0) triangle.reverse();
+    buckets[bucket].push(...triangle);
   }
   const geometryOf = (list) => {
     const geometry = new THREE.BufferGeometry();

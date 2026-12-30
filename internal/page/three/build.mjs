@@ -2,12 +2,13 @@
 // addresses in strings of the bundle are written so that they do not match.
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const out = new URL('../scene3d.js', import.meta.url);
+const out = fileURLToPath(new URL('../scene3d.js', import.meta.url));
 await build({
-  entryPoints: [new URL('scene3d.src.js', import.meta.url).pathname],
+  entryPoints: [fileURLToPath(new URL('scene3d.src.js', import.meta.url))],
   bundle: true, minify: true, format: 'iife', target: 'es2020', legalComments: 'none',
-  outfile: out.pathname,
+  outfile: out,
 });
 const code = readFileSync(out, 'utf8').replace(/http(s?):\/\//g, 'http$1:\\/\\/')
   // Lines of shaders that start like declarations would look like names of the

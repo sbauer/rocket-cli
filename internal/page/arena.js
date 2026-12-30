@@ -239,6 +239,12 @@ function behindStands(field, [x, y, z]) {
   return below.length > 0 && z < Math.max(...below.map(([, height]) => height));
 }
 
+// hoopRim returns the ring at an end of a Hoops field: the middle of the ring,
+// the radius to the middle of its tube, and the radius of the tube.
+function hoopRim(field, side) {
+  return { center: [0, side * field.rim.y, 365], radius: field.rim.radius, thickness: 26 };
+}
+
 // seededRandom returns the same numbers between 0 and 1 for the same seed.
 function seededRandom(seed) {
   let s = (seed >>> 0) || 1;
@@ -253,6 +259,6 @@ function seededRandom(seed) {
 if (typeof module !== 'undefined') {
   module.exports = {
     BOOST_PADS, GOAL_HEIGHT, POST_RADIUS, RAMP, arenaEdges, arenaSweep, behindStands, crowdSpots, fieldCorners, floodlightSpots,
-    goalFrame, goalNets, rampProfile, seededRandom, seenFromBehind, standSteps, wallProfile,
+    goalFrame, goalNets, hoopRim, rampProfile, seededRandom, seenFromBehind, standSteps, wallProfile,
   };
 }
