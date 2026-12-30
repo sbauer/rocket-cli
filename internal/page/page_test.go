@@ -37,10 +37,10 @@ func TestWrite(t *testing.T) {
 	if strings.Contains(html, "alert(\"") || strings.Contains(html, "<b>") {
 		t.Error("a name is not escaped")
 	}
-	if got := strings.Count(html, "<script"); got != 11 || strings.Count(html, "</script>") != got {
-		t.Errorf("got %d scripts, want 11", got)
+	if got := strings.Count(html, "<script"); got != 12 || strings.Count(html, "</script>") != got {
+		t.Errorf("got %d scripts, want 12", got)
 	}
-	for _, name := range []string{"style.css", "playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "cameras.js", "view3d.js", "broadcast.js", "app.js"} {
+	for _, name := range []string{"style.css", "playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "scene3d.js", "cameras.js", "view3d.js", "broadcast.js", "app.js"} {
 		content, err := files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
