@@ -377,10 +377,11 @@ function wallLines(edges, field) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   tinted(geometry, field.y, 1);
   const group = new THREE.Group();
-  group.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 })));
+  group.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.3 })));
 
-  // A bright strip along the top of the ramps.
-  const strip = tinted(meshOf(arenaSweep(edges, (edge) => (edge.goal ? null : [[3, RAMP - 22], [0, RAMP + 22]]))), field.y, 3.2);
+  // A strip along the top of the ramps. It glows only a little, so that it shows
+  // where the arena ends without drawing the eye from the play.
+  const strip = tinted(meshOf(arenaSweep(edges, (edge) => (edge.goal ? null : [[3, RAMP - 22], [0, RAMP + 22]]))), field.y, 1.1);
   group.add(new THREE.Mesh(strip, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })));
   return group;
 }
