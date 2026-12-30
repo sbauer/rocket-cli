@@ -14,4 +14,6 @@ const code = readFileSync(out, 'utf8').replace(/http(s?):\/\//g, 'http$1:\\/\\/'
   // Lines of shaders that start like declarations would look like names of the
   // page to its tests. The minified code is on one line.
   .replace(/\n(?=(?:async )?(?:function|const|let|class) )/g, '\n ');
-writeFileSync(out, `// Built from three/scene3d.src.js with Three.js (MIT License, Copyright 2010-2025 Three.js Authors).\n${code}`);
+// The page is often passed on alone, so the license of Three.js goes with it.
+const license = readFileSync(fileURLToPath(new URL('node_modules/three/LICENSE', import.meta.url)), 'utf8').trim();
+writeFileSync(out, `/*\nBuilt from three/scene3d.src.js with Three.js:\n\n${license}\n*/\n${code}`);

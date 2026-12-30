@@ -10,7 +10,7 @@ const SPARK_WHITE = [4, 3.6, 3];
 
 const SMOKE_STEP = 7;
 const SMOKE_STEPS = 58;
-const GLOW_TRAIL_STEP = 6;
+const GLOW_TRAIL_STEP = 6; // At the top speed of a ball the glows still overlap.
 const GLOW_TRAIL_STEPS = 60;
 const TRAIL_SPEED = 1400; // Slower balls have no trail.
 
@@ -42,17 +42,19 @@ function smokePoints({ track, team, player }, time, boosting) {
 // back to where the ball last jumped.
 function trailPoints({ track }, time) {
   const points = [];
+  let after = poseAt(track, time).position;
   for (let k = 1; k < GLOW_TRAIL_STEPS; k++) {
     const t = time - k * GLOW_TRAIL_STEP;
     if (t < track.t[0]) break;
     const now = poseAt(track, t).position;
     const before = poseAt(track, t - GLOW_TRAIL_STEP).position;
-    if (isJump(before, now, GLOW_TRAIL_STEP)) break;
+    if (isJump(now, after, GLOW_TRAIL_STEP) || isJump(before, now, GLOW_TRAIL_STEP)) break;
+    after = now;
     const speed = (Math.hypot(now[0] - before[0], now[1] - before[1], now[2] - before[2]) * 1000) / GLOW_TRAIL_STEP;
     const strength = Math.max(0, Math.min(1, (speed - TRAIL_SPEED) / 2200));
     if (strength <= 0) continue;
     const age = k / GLOW_TRAIL_STEPS;
-    points.push({ position: now, color: [1.6, 1.9, 2.4], alpha: strength * (1 - age) * 0.22, size: 110 * (1 - age * 0.75) });
+    points.push({ position: now, color: [1.6, 1.9, 2.4], alpha: strength * (1 - age) * 0.22, size: 110 * (1 - age * 0.55) });
   }
   return points;
 }

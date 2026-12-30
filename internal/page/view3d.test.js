@@ -356,8 +356,9 @@ test('the free camera sees the ball past the stands', () => {
 });
 
 test('the trail of the ball has no gaps', () => {
-  // The ball passes the camera closely, bounces, and also comes straight at it.
-  for (const [from, velocity] of [[[-300, -900, 200], [900, 3000, -300]], [[0, -2000, 100], [0, 3000, 0]]]) {
+  // The ball passes the camera closely, bounces, comes straight at it, and goes
+  // as fast as a ball can.
+  for (const [from, velocity] of [[[-300, -900, 200], [900, 3000, -300]], [[0, -2000, 100], [0, 3000, 0]], [[0, -3000, 100], [0, 6000, 0]]]) {
     const ball = track('ball', null, from, velocity, 0, 1000);
     for (let i = 0; i < ball.t.length; i++) ball.p[i * 3 + 2] = Math.abs(ball.p[i * 3 + 2] - 150) + 93;
     for (let time = 400; time <= 1000; time += 20) {
@@ -373,11 +374,14 @@ test('the trail of the ball has no gaps', () => {
   }
   // A slow ball has none.
   assert.deepEqual(trailPoints({ track: track('ball', null, [0, 0, 93], [500, 0, 0], 0, 1000) }, 800), []);
-  // A ball that is put somewhere else has none from before, nor from the jump.
-  const moved = track('ball', null, [0, 0, 93], [500, 0, 0], 0, 1000);
+  // A ball that is put somewhere else has none from before the jump, nor from
+  // the jump itself.
+  const moved = track('ball', null, [0, 0, 93], [3000, 0, 0], 0, 1000);
   for (let i = 0; i < moved.t.length; i++) if (moved.t[i] >= 600) moved.p[i * 3 + 1] += 3000;
-  for (const point of trailPoints({ track: moved }, 800)) assert.ok(point.position[1] > 2000, `${point.position} is from before the jump`);
-  assert.deepEqual(trailPoints({ track: moved }, 800), []);
+  for (const time of [603, 640, 800]) {
+    for (const point of trailPoints({ track: moved }, time)) assert.ok(point.position[1] > 2000, `${point.position} at ${time} ms is from before the jump`);
+  }
+  assert.ok(trailPoints({ track: moved }, 800).length > 0);
 });
 
 test('the automatic quality follows the speed of the computer', () => {
