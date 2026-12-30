@@ -1,11 +1,15 @@
-// A prototype of the 3D scene with Three.js. It replaces createScene from
-// scene.js, keeps its interface, and uses the page's other scripts: poseAt and
-// lastAt from playback.js, fieldOf from field.js, axes, teamName and BALL_RADIUS
-// from renderer.js, and viewMatrix, GOAL_HEIGHT and carMesh from scene.js.
+// The 3D scene, drawn with Three.js. It replaces createScene from scene.js and
+// keeps its interface. It draws the arena from arena.js and the effects from
+// effects.js, and uses the page's other scripts: poseAt and lastAt from
+// playback.js, fieldOf from field.js, axes, teamName and BALL_RADIUS from
+// renderer.js, and viewMatrix and carMesh from scene.js.
 //
 // Everything is in Unreal units, which are left-handed. The world is mirrored
 // along Y so that Three.js, which is right-handed, shows it the same way.
-/* global poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, GOAL_HEIGHT, carMesh */
+/* global behindStands, poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, carMesh,
+   BOOST_PADS, CEILING, GOAL_HEIGHT, POST_RADIUS, RAMP, arenaEdges, arenaSweep, crowdSpots, fieldCorners, floodlightSpots,
+   goalFrame, goalNets, rampProfile, seededRandom, standSteps, wallProfile,
+   TEAM_GLOW, demoSparks, goalSparks, smokePoints, trailPoints */
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -14,19 +18,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const CEILING = 2044;
-const RAMP = 256;
 const WHEEL_HEIGHT = 17;
 const PAINT = { blue: 0x0f4fe0, orange: 0xf05200, none: 0x8b979e };
-const GLOW = { blue: new THREE.Color(0.25, 0.55, 1), orange: new THREE.Color(1, 0.45, 0.1), none: new THREE.Color(0.8, 0.85, 0.9) };
+const GLOW = Object.fromEntries(Object.entries(TEAM_GLOW).map(([team, color]) => [team, new THREE.Color(...color)]));
 
-// Boost pads of the standard field.
-const BIG_PADS = [[3584, 0], [-3584, 0], [3072, 4096], [-3072, 4096], [3072, -4096], [-3072, -4096]];
-const SMALL_PADS = [[0, -4240], [-1792, -4184], [1792, -4184], [-940, -3308], [940, -3308], [0, -2816], [-3584, -2484],
-  [3584, -2484], [-1788, -2300], [1788, -2300], [-2048, -1036], [0, -1024], [2048, -1036], [-1024, 0], [1024, 0],
-  [-2048, 1036], [0, 1024], [2048, 1036], [-1788, 2300], [1788, 2300], [-3584, 2484], [3584, 2484], [0, 2816],
-  [-940, 3310], [940, 3308], [0, 4240], [-1792, 4184], [1792, 4184]];
-
+// createScene3d returns null if the browser has no WebGL 2, like createScene.
 function createScene3d(canvas, timeline) {
   let renderer;
   try {
@@ -80,9 +76,12 @@ function createScene3d(canvas, timeline) {
   const gl = renderer.getContext();
   const maxSize = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
 
+  // resize returns whether the graphics card has the memory for a size and
+  // quality.
   function resize(width, height, next) {
     const changed = quality !== next;
     if (!changed && size[0] === width && size[1] === height) return true;
+    while (gl.getError() !== gl.NO_ERROR); // Only errors from here on count.
     size = [width, height];
     renderer.setSize(width, height, false);
     if (changed) {
@@ -99,17 +98,22 @@ function createScene3d(canvas, timeline) {
         if (object.userData.crowd) object.visible = quality.crowd > 0;
       });
       if (composer) composer.dispose();
-      const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: quality.samples });
+      // Light brighter than white needs more than 8 bits, if the graphics card
+      // can draw into that.
+      const precise = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+      const target = new THREE.WebGLRenderTarget(width, height, { type: precise ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: quality.samples });
       composer = new EffectComposer(renderer, target);
       composer.addPass(new RenderPass(scene, eyeCamera));
       bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.5, 0.4, 0.95);
-      bloom.enabled = quality.shadow > 0;
+      // Bloom costs the most on slow graphics cards, so only the higher
+      // qualities have it.
+      bloom.enabled = quality.scale >= 1;
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
     }
     composer.setPixelRatio(1);
     composer.setSize(width, height);
-    return true;
+    return gl.getError() === gl.NO_ERROR && gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
   }
 
   function render(state, camera) {
@@ -131,6 +135,7 @@ function createScene3d(canvas, timeline) {
       return Boolean(change && change.active);
     };
     crowdState.time.value = time / 1000;
+    crowdState.outside.value = behindStands(field, camera.eye) ? 1 : 0;
     crowdState.cheer.value = state.goal ? Math.max(0, 1 - (time - state.goal.t) / 6000) : 0;
     cars.update(state.cars, camera, time, boosting);
     balls.update(state.balls);
@@ -161,99 +166,37 @@ function followShadow(sun, camera, size) {
 
 // The arena.
 
-function corners({ x, y, corner }) {
-  return [[x - corner, -y], [x, corner - y], [x, y - corner], [x - corner, y],
-    [corner - x, y], [-x, y - corner], [-x, corner - y], [corner - x, -y]];
+// meshOf turns a mesh from arena.js into a geometry.
+function meshOf({ positions, normals, index }) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(index);
+  return geometry;
 }
 
-// edgesOf returns the sides of the field with the direction into it at each end,
-// split where the goals are.
-function edgesOf(field) {
-  const points = corners(field);
-  const inward = points.map((a, i) => {
-    const b = points[(i + 1) % points.length];
-    const n = new THREE.Vector2(a[1] - b[1], b[0] - a[0]).normalize();
-    return n.x * (a[0] + b[0]) + n.y * (a[1] + b[1]) > 0 ? n.negate() : n;
-  });
-  const miter = (i) => {
-    const a = inward[(i + points.length - 1) % points.length];
-    const b = inward[i];
-    return a.clone().add(b).divideScalar(1 + a.dot(b));
-  };
-  const edges = [];
-  points.forEach((a, i) => {
-    const j = (i + 1) % points.length;
-    const b = points[j];
-    const start = { at: new THREE.Vector2(...a), offset: miter(i) };
-    const end = { at: new THREE.Vector2(...b), offset: miter(j) };
-    const back = Math.abs(a[1]) === field.y && a[1] === b[1];
-    if (back && field.goal) {
-      const n = inward[i];
-      const side = Math.sign(b[0] - a[0]);
-      const post = (x) => ({ at: new THREE.Vector2(x, a[1]), offset: n });
-      edges.push({ from: start, to: post(-side * field.goal.x), goal: false });
-      edges.push({ from: post(-side * field.goal.x), to: post(side * field.goal.x), goal: true, team: a[1] < 0 ? 'blue' : 'orange' });
-      edges.push({ from: post(side * field.goal.x), to: end, goal: false });
-    } else {
-      edges.push({ from: start, to: end, goal: false });
-    }
-  });
-  return edges;
-}
-
-// sweep makes a surface along edges with a profile of [inward, up] points.
-function sweep(edges, profileOf, colorOf) {
-  const parts = [];
-  for (const edge of edges) {
-    const profile = profileOf(edge);
-    if (!profile) continue;
-    const positions = [];
-    const colors = [];
-    for (const end of [edge.from, edge.to]) {
-      for (const [d, z] of profile) {
-        const x = end.at.x + end.offset.x * d;
-        const y = end.at.y + end.offset.y * d;
-        positions.push(x, y, z);
-        if (colorOf) colors.push(...colorOf(x, y, z));
-      }
-    }
-    const n = profile.length;
-    const index = [];
-    for (let k = 0; k < n - 1; k++) index.push(k, k + 1, n + k, k + 1, n + k + 1, n + k);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    if (colorOf) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(index);
-    geometry.computeVertexNormals();
-    parts.push(geometry);
-  }
-  return mergeGeometries(parts);
-}
-
+// teamTint is white in the middle of the field and a team's color at its end.
 function teamTint(y, length) {
   const s = Math.max(-1, Math.min(1, y / length));
-  const blue = GLOW.blue;
-  const orange = GLOW.orange;
-  const mix = (s + 1) / 2;
-  const sharp = mix < 0.5 ? 0 : 1;
+  const team = s < 0 ? GLOW.blue : GLOW.orange;
   const w = Math.min(1, Math.abs(s) * 1.6);
-  const r = (sharp ? orange.r : blue.r) * w + 0.75 * (1 - w);
-  const g = (sharp ? orange.g : blue.g) * w + 0.8 * (1 - w);
-  const b = (sharp ? orange.b : blue.b) * w + 0.9 * (1 - w);
-  return [r, g, b];
+  return [team.r * w + 0.75 * (1 - w), team.g * w + 0.8 * (1 - w), team.b * w + 0.9 * (1 - w)];
+}
+
+function tinted(geometry, length, brightness) {
+  const position = geometry.attributes.position;
+  const colors = [];
+  for (let i = 0; i < position.count; i++) colors.push(...teamTint(position.getY(i), length).map((v) => v * brightness));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geometry;
 }
 
 function arena(field) {
   const group = new THREE.Group();
-  const edges = edgesOf(field);
-  const ramp = [];
-  for (let k = 0; k <= 10; k++) {
-    const a = (k / 10) * (Math.PI / 2);
-    ramp.push([RAMP - RAMP * Math.sin(a), RAMP - RAMP * Math.cos(a)]);
-  }
+  const edges = arenaEdges(field);
 
   // The floor.
-  const shape = new THREE.Shape(corners(field).map(([x, y]) => new THREE.Vector2(x, y)));
+  const shape = new THREE.Shape(fieldCorners(field).map(([x, y]) => new THREE.Vector2(x, y)));
   const floor = new THREE.ShapeGeometry(shape);
   const uv = floor.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
@@ -267,14 +210,14 @@ function arena(field) {
   group.add(floorMesh);
 
   // Ramps between floor and walls.
-  const rampMesh = new THREE.Mesh(sweep(edges, (edge) => (edge.goal ? null : ramp)),
-    new THREE.MeshStandardMaterial({ color: 0x1c2a36, roughness: 0.55, metalness: 0.35, side: THREE.DoubleSide }));
+  const ramp = rampProfile();
+  const rampMesh = new THREE.Mesh(meshOf(arenaSweep(edges, (edge) => (edge.goal ? null : ramp))),
+    new THREE.MeshStandardMaterial({ color: 0x1c2a36, roughness: 0.55, metalness: 0.35 }));
   rampMesh.receiveShadow = true;
   group.add(rampMesh);
 
   // Glass walls, and lines that glow in the team colors.
-  const walls = sweep(edges, (edge) => (edge.goal ? [[0, GOAL_HEIGHT], [0, CEILING]] : [[0, RAMP], [0, CEILING]]));
-  group.add(new THREE.Mesh(walls, new THREE.MeshPhysicalMaterial({
+  group.add(new THREE.Mesh(meshOf(arenaSweep(edges, wallProfile)), new THREE.MeshPhysicalMaterial({
     color: 0x9cc2ff, transparent: true, opacity: 0.07, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide,
     depthWrite: false, envMapIntensity: 1.5,
   })));
@@ -314,7 +257,7 @@ function turfCanvas(field) {
     c.fillRect(0, (i * H) / bands, W, H / bands + 1);
   }
   // Grain.
-  const random = seeded(7);
+  const random = seededRandom(7);
   for (let i = 0; i < 60000; i++) {
     c.fillStyle = `rgba(${random() < 0.5 ? '0,0,0' : '160,220,150'},${0.025 + random() * 0.03})`;
     c.fillRect(random() * W, random() * H, 1 + random() * 2, 1 + random() * 3);
@@ -372,7 +315,7 @@ function turfCanvas(field) {
   c.strokeStyle = 'rgba(255,255,255,0.5)';
   c.lineWidth = Math.max(2, 18 * unit);
   c.beginPath();
-  corners({ x: field.x - 60, y: field.y - 60, corner: field.corner - 25 })
+  fieldCorners({ x: field.x - 60, y: field.y - 60, corner: field.corner - 25 })
     .forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](px(x), py(y)));
   c.closePath();
   c.stroke();
@@ -381,80 +324,74 @@ function turfCanvas(field) {
 
 function wallLines(edges, field) {
   const positions = [];
-  const colors = [];
-  const line = (a, b) => {
-    positions.push(...a, ...b);
-    colors.push(...teamTint(a[1], field.y), ...teamTint(b[1], field.y));
-  };
-  const at = (end, d, z) => [end.at.x + end.offset.x * d, end.at.y + end.offset.y * d, z];
+  const line = (a, b) => positions.push(...a, ...b);
   for (const edge of edges) {
-    for (const z of edge.goal ? [GOAL_HEIGHT, CEILING] : [RAMP, 1100, CEILING]) line(at(edge.from, 0, z), at(edge.to, 0, z));
-    const length = edge.from.at.distanceTo(edge.to.at);
+    const [bottom] = wallProfile(edge);
+    for (const z of edge.goal ? [bottom[1], CEILING] : [RAMP, 1100, CEILING]) {
+      line([...edge.from.at, z], [...edge.to.at, z]);
+    }
+    const length = Math.hypot(edge.to.at[0] - edge.from.at[0], edge.to.at[1] - edge.from.at[1]);
     const panels = Math.max(1, Math.round(length / 640));
     for (let k = 0; k <= panels; k++) {
-      const s = k / panels;
-      const p = edge.from.at.clone().lerp(edge.to.at, s);
-      line([p.x, p.y, edge.goal ? GOAL_HEIGHT : RAMP], [p.x, p.y, CEILING]);
+      const x = edge.from.at[0] + ((edge.to.at[0] - edge.from.at[0]) * k) / panels;
+      const y = edge.from.at[1] + ((edge.to.at[1] - edge.from.at[1]) * k) / panels;
+      line([x, y, bottom[1]], [x, y, CEILING]);
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 }));
+  tinted(geometry, field.y, 1);
+  const group = new THREE.Group();
+  group.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55 })));
 
   // A bright strip along the top of the ramps.
-  const strip = sweep(edges, (edge) => (edge.goal ? null : [[2, RAMP - 10], [0, RAMP + 10]]), (x, y) => teamTint(y, field.y).map((v) => v * 3.2));
-  const group = new THREE.Group();
-  group.add(lines);
+  const strip = tinted(meshOf(arenaSweep(edges, (edge) => (edge.goal ? null : [[3, RAMP - 22], [0, RAMP + 22]]))), field.y, 3.2);
   group.add(new THREE.Mesh(strip, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })));
   return group;
 }
 
+// Spectators seen from behind the stands would hide the field from the free
+// camera, like the stands do not, so they are left out then.
+// Both are seenFromBehind from arena.js, where outside is behindStands.
+const HIDDEN_FROM_BEHIND = `#include <project_vertex>
+  vec4 spot = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
+  if (outside > 0. && dot(cameraPosition.xy - spot.xy, spot.xy) > 0.) gl_Position = vec4(0., 0., 2., 1.);`;
+
 function stands(field, edges) {
   const group = new THREE.Group();
-  const start = field.goal ? field.goal.y - field.y + 250 : 300;
-  const profile = [[-start, 0], [-start, 700]];
-  const rows = [];
-  for (let k = 0; k < 28; k++) {
-    const d = -start - 60 - k * 160;
-    const z = 700 + k * 92;
-    profile.push([d, z], [d - 160, z]);
-    rows.push([d - 80, z]);
-  }
-  const back = profile[profile.length - 1];
-  profile.push([back[0], back[1] + 900], [back[0] + 1300, back[1] + 1300], [back[0] + 1400, back[1] + 1200]);
   const plain = edges.map((edge) => ({ ...edge, goal: false }));
-  const standsMesh = new THREE.Mesh(sweep(plain, () => profile),
-    new THREE.MeshStandardMaterial({ color: 0x18212c, roughness: 0.85, metalness: 0.1, side: THREE.DoubleSide }));
+  // Seen from behind, the stands are left out, so that the free camera sees past them.
+  const outside = { value: 0 };
+  const standsMaterial = new THREE.MeshStandardMaterial({ color: 0x18212c, roughness: 0.85, metalness: 0.1 });
+  standsMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.outside = outside;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 standPoint;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  standPoint = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float outside;\nvarying vec3 standPoint;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  if (outside > 0. && dot(cameraPosition.xy - standPoint.xy, standPoint.xy) > 0.) discard;`);
+  };
+  const standsMesh = new THREE.Mesh(meshOf(arenaSweep(plain, () => standSteps(field).profile)), standsMaterial);
   standsMesh.receiveShadow = true;
   group.add(standsMesh);
 
-  // The crowd.
-  const random = seeded(11);
-  const spots = [];
-  for (const edge of plain) {
-    for (const [d, z] of rows) {
-      const a = edge.from.at.clone().addScaledVector(edge.from.offset, d);
-      const b = edge.to.at.clone().addScaledVector(edge.to.offset, d);
-      const count = Math.floor(a.distanceTo(b) / 95);
-      for (let i = 0; i < count; i++) {
-        if (random() < 0.12) continue;
-        const p = a.clone().lerp(b, (i + 0.5 + (random() - 0.5) * 0.4) / count);
-        spots.push([p.x, p.y, z, random()]);
-      }
-    }
-  }
+  // The crowd, which jumps after goals.
+  const spots = crowdSpots(field);
   const cheer = { value: 0 };
   const time = { value: 0 };
   const crowdMaterial = new THREE.MeshStandardMaterial({ roughness: 0.8 });
   crowdMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.cheer = cheer;
     shader.uniforms.time = time;
+    shader.uniforms.outside = outside;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float cheer, time;')
+      .replace('#include <common>', '#include <common>\nuniform float cheer, time, outside;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float phase = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
-        transformed.z += cheer * abs(sin(time * (7. + 3. * phase) + phase * 6.283)) * 28.;`);
+        transformed.z += cheer * abs(sin(time * (7. + 3. * phase) + phase * 6.283)) * 28.;`)
+      .replace('#include <project_vertex>', HIDDEN_FROM_BEHIND);
   };
   const body = new THREE.BoxGeometry(34, 28, 52).translate(0, 0, 26);
   const head = new THREE.SphereGeometry(13, 8, 6).translate(0, 0, 66);
@@ -469,8 +406,7 @@ function stands(field, edges) {
     matrix.makeTranslation(x, y, z);
     bodies.setMatrixAt(i, matrix);
     heads.setMatrixAt(i, matrix);
-    const team = y < 0 ? PAINT.blue : PAINT.orange;
-    color.set(r < 0.5 ? team : palette[Math.floor(r * 97) % palette.length]);
+    color.set(r < 0.5 ? (y < 0 ? PAINT.blue : PAINT.orange) : palette[Math.floor(r * 97) % palette.length]);
     bodies.setColorAt(i, color.multiplyScalar(0.6 + 0.4 * ((r * 13.7) % 1)));
     heads.setColorAt(i, skin.set(skins[Math.floor(r * 53) % skins.length]).multiplyScalar(0.7));
   });
@@ -481,77 +417,59 @@ function stands(field, edges) {
   }
   group.userData.cheer = cheer;
   group.userData.time = time;
+  group.userData.outside = outside;
 
   // Floodlights on the edge of the roof.
-  const lip = back[0] + 1380;
-  const lipZ = back[1] + 1180;
-  const lights = [];
-  for (const edge of plain) {
-    const a = edge.from.at.clone().addScaledVector(edge.from.offset, lip);
-    const b = edge.to.at.clone().addScaledVector(edge.to.offset, lip);
-    const count = Math.max(1, Math.floor(a.distanceTo(b) / 420));
-    for (let i = 0; i < count; i++) {
-      const p = a.clone().lerp(b, (i + 0.5) / count);
-      lights.push([p.x, p.y]);
-    }
-  }
-  const lamp = new THREE.BoxGeometry(150, 150, 50);
-  const lamps = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.6), toneMapped: false }), lights.length);
-  lights.forEach(([x, y], i) => lamps.setMatrixAt(i, matrix.makeTranslation(x, y, lipZ)));
+  const lights = floodlightSpots(field);
+  const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(150, 150, 50),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.6), toneMapped: false }), lights.length);
+  lights.forEach(([x, y, z], i) => lamps.setMatrixAt(i, matrix.makeTranslation(x, y, z)));
   group.add(lamps);
   return group;
 }
 
 function goal(field, side, team) {
   const group = new THREE.Group();
-  const { x: width, y: depth } = field.goal;
-  const front = side * field.y;
-  const backY = side * depth;
   const glow = GLOW[team];
   const frame = new THREE.MeshStandardMaterial({ color: 0xe8eef5, metalness: 0.6, roughness: 0.25, emissive: glow, emissiveIntensity: 1.6 });
-  const post = (x) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, GOAL_HEIGHT, 16), frame);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.set(x, front, GOAL_HEIGHT / 2);
-    mesh.castShadow = true;
-    return mesh;
-  };
-  group.add(post(-width), post(width));
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 2 * width + 32, 16), frame);
-  bar.rotation.z = Math.PI / 2;
-  bar.position.set(0, front, GOAL_HEIGHT);
-  bar.castShadow = true;
-  group.add(bar);
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const [from, to] of goalFrame(field, side)) {
+    const a = new THREE.Vector3(...from);
+    const b = new THREE.Vector3(...to);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(POST_RADIUS, POST_RADIUS, a.distanceTo(b) + 2 * POST_RADIUS, 16), frame);
+    bar.position.copy(a).add(b).multiplyScalar(0.5);
+    bar.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+    bar.castShadow = true;
+    group.add(bar);
+  }
 
-  // The net, and the floor and back of the goal.
   const netTexture = new THREE.CanvasTexture(netCanvas());
   netTexture.wrapS = netTexture.wrapT = THREE.RepeatWrapping;
   const net = new THREE.MeshStandardMaterial({
-    map: netTexture, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide, color: 0xffffff,
-    emissive: glow, emissiveIntensity: 0.35, roughness: 0.6, depthWrite: true,
+    map: netTexture, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide,
+    emissive: glow, emissiveIntensity: 0.35, roughness: 0.6,
   });
-  const panel = (w, h, place) => {
+  const inside = new THREE.MeshStandardMaterial({ color: 0x10161d, emissive: glow, emissiveIntensity: 0.18, roughness: 0.7 });
+  const flat = new THREE.Vector3(0, 0, 1);
+  const basis = new THREE.Matrix4();
+  for (const { center, size: [w, h], facing, floor } of goalNets(field, side)) {
     const geometry = new THREE.PlaneGeometry(w, h);
     const uv = geometry.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 90), uv.getY(i) * (h / 90));
-    const mesh = new THREE.Mesh(geometry, net);
-    place(mesh);
-    group.add(mesh);
-  };
-  const length = Math.abs(backY - front);
-  const middle = (front + backY) / 2;
-  panel(2 * width, GOAL_HEIGHT, (m) => { m.rotation.x = Math.PI / 2; m.position.set(0, backY, GOAL_HEIGHT / 2); });
-  panel(2 * width, length, (m) => { m.position.set(0, middle, GOAL_HEIGHT); });
-  for (const s of [-1, 1]) {
-    panel(length, GOAL_HEIGHT, (m) => { m.rotation.set(Math.PI / 2, Math.PI / 2, 0); m.position.set(s * width, middle, GOAL_HEIGHT / 2); });
+    const panel = new THREE.Mesh(geometry, floor ? inside : net);
+    panel.position.set(...center);
+    // A plane faces up. Standing ones keep their height upright.
+    const normal = new THREE.Vector3(...facing);
+    if (Math.abs(normal.z) > 0.5) {
+      panel.quaternion.setFromUnitVectors(flat, normal);
+    } else {
+      panel.quaternion.setFromRotationMatrix(basis.makeBasis(flat.clone().cross(normal), flat, normal));
+    }
+    panel.receiveShadow = Boolean(floor);
+    group.add(panel);
   }
-  const inside = new THREE.Mesh(new THREE.PlaneGeometry(2 * width, length),
-    new THREE.MeshStandardMaterial({ color: 0x10161d, emissive: glow, emissiveIntensity: 0.18, roughness: 0.7 }));
-  inside.position.set(0, middle, 1);
-  inside.receiveShadow = true;
-  group.add(inside);
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(2 * width, 26), new THREE.MeshBasicMaterial({ color: glow.clone().multiplyScalar(3), toneMapped: false }));
-  line.position.set(0, front + side * 13, 2);
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(2 * field.goal.x, 26), new THREE.MeshBasicMaterial({ color: glow.clone().multiplyScalar(3), toneMapped: false }));
+  line.position.set(0, side * (field.y + 13), 2);
   group.add(line);
   return group;
 }
@@ -571,22 +489,13 @@ function boostPads() {
   const ring = new THREE.MeshStandardMaterial({ color: 0x30353c, metalness: 0.7, roughness: 0.35 });
   const light = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.75, 0.15), toneMapped: false });
   const orb = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.9, 0.12), toneMapped: false, transparent: true, opacity: 0.85 });
-  for (const [x, y] of SMALL_PADS) {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(70, 80, 8, 24), ring);
-    base.rotation.x = Math.PI / 2;
-    base.position.set(x, y, 4);
-    const glow = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 10, 24), light);
-    glow.rotation.x = Math.PI / 2;
-    glow.position.set(x, y, 5);
+  const disc = (radius, bottom, height) => new THREE.CylinderGeometry(radius, bottom, height, 32).rotateX(Math.PI / 2);
+  for (const [x, y, big] of BOOST_PADS) {
+    const base = new THREE.Mesh(big ? disc(160, 180, 14) : disc(70, 80, 8), ring);
+    base.position.set(x, y, big ? 7 : 4);
+    const glow = big ? new THREE.Mesh(new THREE.SphereGeometry(55, 24, 16), orb) : new THREE.Mesh(disc(36, 36, 10), light);
+    glow.position.set(x, y, big ? 110 : 5);
     group.add(base, glow);
-  }
-  for (const [x, y] of BIG_PADS) {
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(160, 180, 14, 32), ring);
-    base.rotation.x = Math.PI / 2;
-    base.position.set(x, y, 7);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(55, 24, 16), orb);
-    ball.position.set(x, y, 110);
-    group.add(base, ball);
   }
   return group;
 }
@@ -678,7 +587,7 @@ function environmentScene() {
 
 // Cars.
 
-// carParts takes the car of the classic scene, from carMesh in scene.js, and
+// carParts takes the car from carMesh in scene.js, and
 // sorts its triangles by what they are made of. Its wheels are left out, since
 // these turn.
 function carParts() {
@@ -714,7 +623,7 @@ function carParts() {
   return { paint: geometryOf(buckets.paint), dark, glass: geometryOf(buckets.glass), head: geometryOf(buckets.head), tail, tires, rims, flame, core };
 }
 
-// Where the wheels of the classic car are, with their sizes.
+// Where the wheels of that car are, with their sizes.
 const WHEELS = [[38, 37, 14], [38, -37, 14], [-36, 37, 16], [-36, -37, 16]];
 
 function createCars(world) {
@@ -898,10 +807,6 @@ void main() {
 }`;
 
 const MAX_POINTS = 6000;
-const SMOKE_STEP = 12;
-const SMOKE_STEPS = 34;
-const TRAIL_STEP = 6;
-const TRAIL_STEPS = 60;
 
 function createEffects(world) {
   const positions = new Float32Array(MAX_POINTS * 3);
@@ -919,79 +824,22 @@ function createEffects(world) {
   points.frustumCulled = false;
   world.add(points);
 
-  let count = 0;
-  const add = (p, color, alpha, size) => {
-    if (count >= MAX_POINTS) return;
-    positions.set(p, count * 3);
-    tints.set([color.r, color.g, color.b, alpha], count * 4);
-    sizes[count] = size;
-    count++;
-  };
-  const white = new THREE.Color(4, 3.6, 3);
-  const mixed = new THREE.Color();
-
   function update(state, time, boosting, camera, height, scoredAt) {
-    count = 0;
     material.uniforms.scale.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-
-    // Smoke from boosting cars, where they were when it came out.
-    for (const car of state.cars) {
-      const { track } = car;
-      const team = GLOW[teamName(car.team)];
-      const base = Math.floor(time / SMOKE_STEP) * SMOKE_STEP;
-      for (let k = 0; k < SMOKE_STEPS; k++) {
-        const t = base - k * SMOKE_STEP;
-        if (t < track.t[0] || !boosting(car.player, t)) continue;
-        const age = (time - t) / (SMOKE_STEPS * SMOKE_STEP);
-        const pose = poseAt(track, t);
-        const { forward } = axes(pose.rotation);
-        const r = seeded(Math.round(t / SMOKE_STEP) * 31 + (car.player || 0) * 7)();
-        const p = pose.position.map((v, i) => v - forward[i] * (72 + age * 30) + (r - 0.5) * 30 * age);
-        mixed.copy(white).lerp(team, Math.min(1, age * 4)).multiplyScalar(1.4);
-        add(p, mixed, (1 - age) ** 2 * 0.18, 20 + age * 55);
-      }
+    const all = [
+      ...state.cars.flatMap((car) => smokePoints(car, time, boosting)),
+      ...state.balls.flatMap((ball) => trailPoints(ball, time)),
+      ...state.demos.flatMap((demo) => demoSparks(demo, time)),
+    ];
+    const at = state.goal && scoredAt(state.goal);
+    if (at) all.push(...goalSparks(state.goal, at, time));
+    const count = Math.min(MAX_POINTS, all.length);
+    for (let i = 0; i < count; i++) {
+      const { position, color, alpha, size } = all[i];
+      positions.set(position, i * 3);
+      tints.set([...color, alpha], i * 4);
+      sizes[i] = size;
     }
-
-    // The ball's trail when it is fast.
-    for (const ball of state.balls) {
-      const { track } = ball;
-      for (let k = 1; k < TRAIL_STEPS; k++) {
-        const t = time - k * TRAIL_STEP;
-        if (t < track.t[0]) break;
-        const now = poseAt(track, t).position;
-        const before = poseAt(track, t - TRAIL_STEP).position;
-        const speed = Math.hypot(now[0] - before[0], now[1] - before[1], now[2] - before[2]) * (1000 / TRAIL_STEP);
-        const strength = Math.max(0, Math.min(1, (speed - 1400) / 2200));
-        if (strength <= 0) continue;
-        const age = k / TRAIL_STEPS;
-        mixed.setRGB(1.6, 1.9, 2.4);
-        add(now, mixed, strength * (1 - age) * 0.22, 110 * (1 - age * 0.75));
-      }
-    }
-
-    // Demolitions and goals burst.
-    const burst = (at, elapsed, lasts, reach, color, many, seed) => {
-      if (elapsed < 0 || elapsed > lasts) return;
-      const s = elapsed / lasts;
-      const random = seeded(seed);
-      for (let i = 0; i < many; i++) {
-        const z = random() * 2 - 1;
-        const a = random() * Math.PI * 2;
-        const speed = 0.4 + random() * 0.6;
-        const flat = Math.sqrt(1 - z * z);
-        const out = reach * speed * (1 - (1 - s) ** 3);
-        add([at[0] + Math.cos(a) * flat * out, at[1] + Math.sin(a) * flat * out, Math.max(10, at[2] + Math.abs(z) * out * 0.8 - s * s * 300)],
-          i % 5 ? color : white, (1 - s) ** 2 * 0.7, 14 + 30 * (1 - s) * (0.5 + random()));
-      }
-    };
-    for (const demo of state.demos) {
-      if (demo.position) burst(demo.position, time - demo.t, 1100, 520, new THREE.Color(3, 1.4, 0.4), 260, Math.round(demo.t));
-    }
-    if (state.goal) {
-      const at = scoredAt(state.goal);
-      if (at) burst(at, time - state.goal.t, 2400, 1800, GLOW[teamName(state.goal.team)].clone().multiplyScalar(2.2), 900, Math.round(state.goal.t));
-    }
-
     geometry.setDrawRange(0, count);
     geometry.attributes.position.needsUpdate = true;
     geometry.attributes.tint.needsUpdate = true;
@@ -1001,16 +849,4 @@ function createEffects(world) {
   return { update };
 }
 
-function seeded(seed) {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    return (s >>> 0) / 4294967296;
-  };
-}
-
-if (typeof window !== 'undefined' && !/[?&]classic\b/.test(window.location.search)) {
-  globalThis.createScene = createScene3d;
-}
+if (typeof window !== 'undefined') globalThis.createScene = createScene3d;

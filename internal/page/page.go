@@ -11,7 +11,7 @@ import (
 	"github.com/sbauer/go-rocket/timeline"
 )
 
-//go:embed *.html *.css playback.js field.js tags.js renderer.js scene.js scene3d.js cameras.js view3d.js broadcast.js keys.js app.js video.js
+//go:embed *.html *.css playback.js field.js tags.js renderer.js scene.js arena.js effects.js scene3d.js cameras.js view3d.js broadcast.js keys.js app.js video.js
 var files embed.FS
 
 var pages = template.Must(template.ParseFS(files, "page.html", "video.html"))
@@ -23,7 +23,7 @@ func Write(w io.Writer, title string, match *timeline.Timeline) error {
 		return err
 	}
 	return write(w, "page.html", match, map[string]any{"Title": title, "Style": template.CSS(style)},
-		"playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "scene3d.js", "cameras.js", "view3d.js", "broadcast.js", "keys.js", "app.js")
+		"playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "arena.js", "effects.js", "scene3d.js", "cameras.js", "view3d.js", "broadcast.js", "keys.js", "app.js")
 }
 
 // Video says how to draw and encode a video.
@@ -43,7 +43,7 @@ func WriteVideo(w io.Writer, match *timeline.Timeline, format Video) error {
 		return err
 	}
 	return write(w, "video.html", match, map[string]any{"Format": template.JS(data)},
-		"playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "scene3d.js", "cameras.js", "view3d.js", "broadcast.js", "video.js")
+		"playback.js", "field.js", "tags.js", "renderer.js", "scene.js", "arena.js", "effects.js", "scene3d.js", "cameras.js", "view3d.js", "broadcast.js", "video.js")
 }
 
 func write(w io.Writer, name string, match *timeline.Timeline, values map[string]any, names ...string) error {

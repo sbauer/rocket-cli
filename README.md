@@ -262,3 +262,6 @@ toolchain aligned when updating Go.
 
 [MIT](LICENSE). The replay fixtures in `internal/cli/testdata` have their own
 [license](internal/cli/testdata/LICENSE.txt).
+
+Pages written by `rocket cast` include [Three.js](https://threejs.org/), which is
+under the [MIT License](https://github.com/mrdoob/three.js/blob/dev/LICENSE).
