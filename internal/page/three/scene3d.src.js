@@ -73,6 +73,7 @@ function createScene3d(canvas, timeline) {
   let bloom = null;
   let quality = null;
   let size = [0, 0];
+  let ready = false;
   const gl = renderer.getContext();
   const maxSize = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
 
@@ -80,14 +81,18 @@ function createScene3d(canvas, timeline) {
   // quality.
   function resize(width, height, next) {
     const changed = quality !== next;
-    if (!changed && size[0] === width && size[1] === height) return true;
+    if (!changed && size[0] === width && size[1] === height) return ready;
     while (gl.getError() !== gl.NO_ERROR); // Only errors from here on count.
     size = [width, height];
     renderer.setSize(width, height, false);
     if (changed) {
       quality = next;
-      renderer.shadowMap.enabled = quality.shadow > 0;
+      const shadows = quality.shadow > 0;
+      // Materials made for the other setting would still read a shadow map.
+      const recompile = renderer.shadowMap.enabled !== shadows;
+      renderer.shadowMap.enabled = shadows;
       world.traverse((object) => {
+        if (recompile && object.material) [object.material].flat().forEach((material) => { material.needsUpdate = true; });
         if (object.isDirectionalLight && object.castShadow) {
           object.shadow.mapSize.set(quality.shadow || 1, quality.shadow || 1);
           if (object.shadow.map) {
@@ -109,14 +114,15 @@ function createScene3d(canvas, timeline) {
       composer.addPass(new RenderPass(scene, eyeCamera));
       bloom = new UnrealBloomPass(new THREE.Vector2(width, height), 0.5, 0.4, 0.95);
       // Bloom costs the most on slow graphics cards, so only the higher
-      // qualities have it.
-      bloom.enabled = quality.scale >= 1;
+      // qualities have it. It draws into half floats, so it also needs those.
+      bloom.enabled = quality.scale >= 1 && precise;
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
     }
     composer.setPixelRatio(1);
     composer.setSize(width, height);
-    return allocated() && gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
+    ready = allocated() && gl.drawingBufferWidth === width && gl.drawingBufferHeight === height;
+    return ready;
   }
 
   // allocated makes the graphics card hold every picture that a frame draws

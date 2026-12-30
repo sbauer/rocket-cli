@@ -90,6 +90,33 @@ test('walls and ramps face the field', () => {
   }
 });
 
+test('the broadcast camera is calm, except at kickoffs', () => {
+  const timeline = timelineOf([
+    track('ball', null, [0, -4000, 93], [0, 2000, 0], 0, 4000),
+    track('ball', null, [0, 0, 93], [0, 0, 0], 4000, 10000),
+  ], { cuts: [{ t: 4000 }] });
+  const cameras = createCameras(timeline);
+  const eyes = Array.from({ length: 600 }, (_, i) => cameras.at('broadcast', i * 16).eye);
+  eyes.slice(1).forEach((eye, i) => {
+    const moved = Math.hypot(...minus(eye, eyes[i]));
+    if (i * 16 < 3950 || i * 16 > 4050) assert.ok(moved < 25, `moved ${moved} at ${i * 16}`);
+  });
+  close(cameras.at('broadcast', 4000).eye, [eyes[0][0], 0, 3300], 1);
+  // Going somewhere shows the same as playing up to there.
+  close(createCameras(timeline).at('broadcast', 1600).eye, eyes[100]);
+});
+
+test('a camera without a ball or cars still has a picture', () => {
+  for (const tracks of [[], [track('car', 0, [0, 0, 17], [0, 0, 0], 0, 1000)]]) {
+    const cameras = createCameras(timelineOf(tracks));
+    for (const choice of ['broadcast', 0, 'free']) {
+      const { eye, target } = cameras.at(choice, 500);
+      assert.ok([...eye, ...target].every(Number.isFinite), `${choice}: ${eye} ${target}`);
+    }
+  }
+  assert.ok(createCameras(timelineOf([], { duration: 0 })).at('broadcast', 0).eye.every(Number.isFinite));
+});
+
 test('the camera of a player is behind the car and looks at the ball', () => {
   const cameras = createCameras(timelineOf([
     track('ball', null, [0, 3000, 93], [0, 0, 0], 0, 10000),
@@ -346,6 +373,11 @@ test('the trail of the ball has no gaps', () => {
   }
   // A slow ball has none.
   assert.deepEqual(trailPoints({ track: track('ball', null, [0, 0, 93], [500, 0, 0], 0, 1000) }, 800), []);
+  // A ball that is put somewhere else has none from before, nor from the jump.
+  const moved = track('ball', null, [0, 0, 93], [500, 0, 0], 0, 1000);
+  for (let i = 0; i < moved.t.length; i++) if (moved.t[i] >= 600) moved.p[i * 3 + 1] += 3000;
+  for (const point of trailPoints({ track: moved }, 800)) assert.ok(point.position[1] > 2000, `${point.position} is from before the jump`);
+  assert.deepEqual(trailPoints({ track: moved }, 800), []);
 });
 
 test('the automatic quality follows the speed of the computer', () => {

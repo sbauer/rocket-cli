@@ -38,7 +38,8 @@ function smokePoints({ track, team, player }, time, boosting) {
   return points;
 }
 
-// trailPoints returns the trail behind a ball, which is stronger the faster it is.
+// trailPoints returns the trail behind a ball, which is stronger the faster it is,
+// back to where the ball last jumped.
 function trailPoints({ track }, time) {
   const points = [];
   for (let k = 1; k < GLOW_TRAIL_STEPS; k++) {
@@ -46,6 +47,7 @@ function trailPoints({ track }, time) {
     if (t < track.t[0]) break;
     const now = poseAt(track, t).position;
     const before = poseAt(track, t - GLOW_TRAIL_STEP).position;
+    if (isJump(before, now, GLOW_TRAIL_STEP)) break;
     const speed = (Math.hypot(now[0] - before[0], now[1] - before[1], now[2] - before[2]) * 1000) / GLOW_TRAIL_STEP;
     const strength = Math.max(0, Math.min(1, (speed - TRAIL_SPEED) / 2200));
     if (strength <= 0) continue;
