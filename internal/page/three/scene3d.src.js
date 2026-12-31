@@ -46,10 +46,18 @@ function createScene3d(canvas, timeline) {
   const eyeCamera = new THREE.PerspectiveCamera(50, 1, 40, 60000);
   eyeCamera.up.set(0, 0, 1);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(environmentScene(), 0.03).texture;
-  scene.environmentIntensity = 0.55;
-  pmrem.dispose();
+  // Light brighter than white needs more than 8 bits, if the graphics card can
+  // draw into that. Three.js makes the reflections only that way.
+  const precise = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  if (precise) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(environmentScene(), 0.03).texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+  } else {
+    // Without reflections, light from all around keeps shiny things from going dark.
+    world.add(new THREE.HemisphereLight(0xb4c6ff, 0x24321f, 0.8));
+  }
 
   const sky = skyDome();
   scene.add(sky);
@@ -106,9 +114,6 @@ function createScene3d(canvas, timeline) {
         for (const pass of composer.passes) pass.dispose();
         composer.dispose();
       }
-      // Light brighter than white needs more than 8 bits, if the graphics card
-      // can draw into that.
-      const precise = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
       const target = new THREE.WebGLRenderTarget(width, height, { type: precise ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: quality.samples });
       composer = new EffectComposer(renderer, target);
       composer.addPass(new RenderPass(scene, eyeCamera));
@@ -164,7 +169,7 @@ function createScene3d(canvas, timeline) {
     crowdState.cheer.value = state.goal ? Math.max(0, 1 - (time - state.goal.t) / 6000) : 0;
     cars.update(state.cars, camera, time, boosting);
     balls.update(state.balls);
-    effects.update(state, time, boosting, eyeCamera, size[1], scoredAt);
+    effects.update(state, time, boosting, scoredAt);
 
     composer.render();
     return viewMatrix(camera, aspect);
@@ -833,19 +838,23 @@ function createBalls(world) {
 // Effects: boost smoke, the ball's trail, demolitions and goals, all made of
 // glowing points.
 
+// Glows are squares that face the camera, as wide as their size in Unreal units.
+// Points would be simpler, but graphics cards limit how big those are drawn.
 const POINT_VERTEX = `
-attribute float size; attribute vec4 tint; varying vec4 vTint; uniform float scale;
+attribute vec3 center; attribute float size; attribute vec4 tint;
+varying vec4 vTint; varying vec2 vCorner;
 void main() {
   vTint = tint;
-  vec4 at = modelViewMatrix * vec4(position, 1.);
-  gl_PointSize = size * scale / -at.z;
+  vCorner = position.xy;
+  vec4 at = modelViewMatrix * vec4(center, 1.);
+  at.xy += position.xy * size * .5;
   gl_Position = projectionMatrix * at;
 }`;
 
 const POINT_FRAGMENT = `
-varying vec4 vTint;
+varying vec4 vTint; varying vec2 vCorner;
 void main() {
-  float d = length(gl_PointCoord - .5) * 2.;
+  float d = length(vCorner);
   float a = smoothstep(1., 0., d);
   a *= a;
   gl_FragColor = vec4(vTint.rgb * vTint.a * a, 1.);
@@ -857,20 +866,24 @@ function createEffects(world) {
   const positions = new Float32Array(MAX_POINTS * 3);
   const tints = new Float32Array(MAX_POINTS * 4);
   const sizes = new Float32Array(MAX_POINTS);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('tint', new THREE.BufferAttribute(tints, 4).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1).setUsage(THREE.DynamicDrawUsage));
+  const square = new THREE.PlaneGeometry(2, 2);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = square.index;
+  geometry.setAttribute('position', square.attributes.position);
+  const instanced = (array, size) => new THREE.InstancedBufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('center', instanced(positions, 3));
+  geometry.setAttribute('tint', instanced(tints, 4));
+  geometry.setAttribute('size', instanced(sizes, 1));
+  geometry.instanceCount = 0;
   const material = new THREE.ShaderMaterial({
-    vertexShader: POINT_VERTEX, fragmentShader: POINT_FRAGMENT, uniforms: { scale: { value: 1 } },
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: POINT_VERTEX, fragmentShader: POINT_FRAGMENT,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
-  const points = new THREE.Points(geometry, material);
-  points.frustumCulled = false;
-  world.add(points);
+  const glows = new THREE.Mesh(geometry, material);
+  glows.frustumCulled = false;
+  world.add(glows);
 
-  function update(state, time, boosting, camera, height, scoredAt) {
-    material.uniforms.scale.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  function update(state, time, boosting, scoredAt) {
     const all = [
       ...state.cars.flatMap((car) => smokePoints(car, time, boosting)),
       ...state.balls.flatMap((ball) => trailPoints(ball, time)),
@@ -885,8 +898,8 @@ function createEffects(world) {
       tints.set([...color, alpha], i * 4);
       sizes[i] = size;
     }
-    geometry.setDrawRange(0, count);
-    geometry.attributes.position.needsUpdate = true;
+    geometry.instanceCount = count;
+    geometry.attributes.center.needsUpdate = true;
     geometry.attributes.tint.needsUpdate = true;
     geometry.attributes.size.needsUpdate = true;
   }
