@@ -2,8 +2,8 @@ github.com/ncruces/go-sqlite3 v0.32.0 h1:hNBUXp88LrfQCsuyXLqWTbTUG35sUuktDsqhhgH
 github.com/ncruces/go-sqlite3 v0.32.0/go.mod h1:MIWTK60ONDl0oVY073zYvJP21C3Dly6P9bxVpgkLwdQ=
 github.com/ncruces/julianday v1.0.0 h1:fH0OKwa7NWvniGQtxdJRxAgkBMolni2BjDHaWTxqt7M=
 github.com/ncruces/julianday v1.0.0/go.mod h1:Dusn2KvZrrovOMJuOt0TNXL6tB7U2E8kvza5fFc9G7g=
-github.com/sbauer/go-rocket v0.0.0-20261223033441-b34cf5a054bc h1:cBxXGlQ1paeV7fJ/1Po4V3qQHpfMwxTAq44yfc4HqEg=
-github.com/sbauer/go-rocket v0.0.0-20261223033441-b34cf5a054bc/go.mod h1:4IFkpXuO0OAU7I0vVymqh2gCQHqcjwFHJQuPWSpUOAE=
+github.com/sbauer/go-rocket v0.0.0-20261231163907-0891d45eb107 h1:aSk0xhDlI/0vixUlTDnEhIMlZjg6McWUtnMWJXf74VE=
+github.com/sbauer/go-rocket v0.0.0-20261231163907-0891d45eb107/go.mod h1:4IFkpXuO0OAU7I0vVymqh2gCQHqcjwFHJQuPWSpUOAE=
 github.com/tetratelabs/wazero v1.11.0 h1:+gKemEuKCTevU4d7ZTzlsvgd1uaToIDtlQlmNbwqYhA=
 github.com/tetratelabs/wazero v1.11.0/go.mod h1:eV28rsN8Q+xwjogd7f4/Pp4xFxO7uOGbLcD/LzB1wiU=
 golang.org/x/sys v0.41.0 h1:Ivj+2Cp/ylzLiEU89QhWblYnOE9zerudt9Ftecq2C6k=
