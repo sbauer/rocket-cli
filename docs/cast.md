@@ -56,13 +56,13 @@ controls. It needs a browser with WebGL 2, and is drawn with
 
 The stadium has floodlights and a crowd that cheers after goals, glass walls and
 goals or Hoops rims that glow in the team colors, and the boost pads of the
-standard field.
+standard field, which lose their glow while taken.
 Cars turn their wheels and leave smoke while boosting, a fast ball leaves a
 trail, and goals and demolitions throw sparks.
 
 The stadium, cars and ball are simple shapes, not the ones from the game. The
 size of the field and goals is right, but the replay's arena and car bodies are
-not shown, and boost pads do not show when they are taken.
+not shown. Arenas with other boost pads, such as Hoops, have none.
 
 ## Videos
 
@@ -98,7 +98,8 @@ file handling are the same as for a page.
  "tracks":[{"kind":"car","player":0,"team":0,"end":51640,"t":[0,35],"p":[0,-4608,17,0,-4600,17],
  "q":[0,0,707,707,0,0,707,707],"v":[0,0,0,0,230,0]}],
  "score":[{"t":0,"blue":0,"orange":0}],"clock":[{"t":0,"seconds":300,"overtime":false}],
- "countdown":[],"phases":[],"boost":[],"stats":[],"goals":[],"demos":[],"cuts":[]}
+ "countdown":[],"phases":[],"boost":[],"stats":[],"goals":[],"demos":[],"cuts":[],
+ "pads":[],"pickups":[]}
 ```
 
 (Shortened and wrapped here.)
@@ -132,6 +133,13 @@ file handling are the same as for a page.
 - `goals` have `t`, `team`, the scorer's `name`, and `player`, which is `null` if
   the scorer is not in `players`. `demos` have `t`, `attacker` and `victim`.
   `cuts` have `t` and the `skipped` milliseconds.
+- `pads` are the boost pads that cars took, with the game's `name` and `p`, an
+  X, Y, Z estimate of where the pad is from where those cars were. It can be a
+  few hundred units off. `pickups` are in time order, with `t`, `pad` (an index
+  in `pads`), whether it is `taken`, and the `player` who took it or `null`.
+  Every pad is there at the start, and each pickup holds until the next one of
+  the same pad. A pad can be taken again without coming back first, when the
+  recording missed that.
 - Lists are arrays, also when empty.
 
 Positions are rounded to whole units, and their times corrected by up to 0.1

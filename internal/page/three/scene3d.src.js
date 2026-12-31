@@ -8,7 +8,7 @@
 // along Y so that Three.js, which is right-handed, shows it the same way.
 /* global behindStands, poseAt, lastAt, fieldOf, STANDARD_FIELD, axes, teamName, BALL_RADIUS, viewMatrix, carMesh,
    BOOST_PADS, CEILING, GOAL_HEIGHT, POST_RADIUS, RAMP, arenaEdges, arenaSweep, crowdSpots, fieldCorners, floodlightSpots,
-   goalFrame, goalNets, hoopRim, rampProfile, seededRandom, standSteps, wallProfile,
+   goalFrame, goalNets, hoopRim, padChanges, rampProfile, seededRandom, standSteps, wallProfile,
    TEAM_GLOW, demoSparks, goalSparks, smokePoints, trailPoints */
 
 import * as THREE from 'three';
@@ -65,7 +65,8 @@ function createScene3d(canvas, timeline) {
   const arenaGroup = arena(field);
   world.add(arenaGroup);
   const crowdState = arenaGroup.userData.cheering;
-  if (known && known.goal) world.add(boostPads());
+  const pads = known && known.goal ? boostPads(padChanges(timeline)) : null;
+  if (pads) world.add(pads.group);
 
   const boosts = (timeline.players || []).map((_, player) => (timeline.boost || []).filter((change) => change.player === player));
   const cars = createCars(world);
@@ -167,6 +168,7 @@ function createScene3d(canvas, timeline) {
     crowdState.time.value = time / 1000;
     crowdState.outside.value = behindStands(field, camera.eye) ? 1 : 0;
     crowdState.cheer.value = state.goal ? Math.max(0, 1 - (time - state.goal.t) / 6000) : 0;
+    if (pads) pads.update(time);
     cars.update(state.cars, camera, time, boosting);
     balls.update(state.balls);
     effects.update(state, time, boosting, scoredAt);
@@ -525,8 +527,11 @@ function netCanvas() {
   return canvas;
 }
 
-function boostPads() {
+// boostPads draws the pads of the standard field. Taken pads lose their glow
+// until they come back.
+function boostPads(changes) {
   const group = new THREE.Group();
+  const glows = [];
   const ring = new THREE.MeshStandardMaterial({ color: 0x30353c, metalness: 0.7, roughness: 0.35 });
   const light = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.75, 0.15), toneMapped: false });
   const orb = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.9, 0.12), toneMapped: false, transparent: true, opacity: 0.85 });
@@ -537,8 +542,15 @@ function boostPads() {
     const glow = big ? new THREE.Mesh(new THREE.SphereGeometry(55, 24, 16), orb) : new THREE.Mesh(disc(36, 36, 10), light);
     glow.position.set(x, y, big ? 110 : 5);
     group.add(base, glow);
+    glows.push(glow);
   }
-  return group;
+  function update(time) {
+    glows.forEach((glow, index) => {
+      const change = lastAt(changes[index], time);
+      glow.visible = !(change && change.taken);
+    });
+  }
+  return { group, update };
 }
 
 // Light and sky.

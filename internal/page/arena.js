@@ -18,6 +18,35 @@ const BOOST_PADS = [
     [940, 3308], [0, 4240], [-1792, 4184], [1792, 4184]].map(([x, y]) => [x, y, false]),
 ];
 
+// MAX_PAD_ERROR is how far the timeline's estimate of where a pad is can be
+// from the pad. Estimates are within about 300 units, and pads at least 1000
+// apart.
+const MAX_PAD_ERROR = 600;
+
+// padChanges returns when each pad of BOOST_PADS is taken and comes back. The
+// timeline estimates where its pads are, from the cars that took them, so the
+// closest pairs of its pads and BOOST_PADS are matched first.
+function padChanges(timeline) {
+  const pairs = [];
+  (timeline.pads || []).forEach(({ p }, pad) => BOOST_PADS.forEach(([x, y], index) => {
+    const distance = Math.hypot(p[0] - x, p[1] - y);
+    if (distance <= MAX_PAD_ERROR) pairs.push({ distance, pad, index });
+  }));
+  pairs.sort((a, b) => a.distance - b.distance);
+  const matched = new Map();
+  const used = new Set();
+  for (const { pad, index } of pairs) {
+    if (matched.has(pad) || used.has(index)) continue;
+    matched.set(pad, index);
+    used.add(index);
+  }
+  const changes = BOOST_PADS.map(() => []);
+  for (const pickup of timeline.pickups || []) {
+    if (matched.has(pickup.pad)) changes[matched.get(pickup.pad)].push(pickup);
+  }
+  return changes;
+}
+
 // fieldCorners returns the corners of the floor, in order around it.
 function fieldCorners({ x, y, corner }) {
   return [[x - corner, -y], [x, corner - y], [x, y - corner], [x - corner, y],
@@ -259,6 +288,6 @@ function seededRandom(seed) {
 if (typeof module !== 'undefined') {
   module.exports = {
     BOOST_PADS, GOAL_HEIGHT, POST_RADIUS, RAMP, arenaEdges, arenaSweep, behindStands, crowdSpots, fieldCorners, floodlightSpots,
-    goalFrame, goalNets, hoopRim, rampProfile, seededRandom, seenFromBehind, standSteps, wallProfile,
+    goalFrame, goalNets, hoopRim, padChanges, rampProfile, seededRandom, seenFromBehind, standSteps, wallProfile,
   };
 }

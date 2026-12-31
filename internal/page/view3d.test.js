@@ -70,6 +70,31 @@ test('nothing is in the way of the ball at a goal', () => {
   assert.deepEqual(between, []);
 });
 
+test('boost pads are matched to the standard field, closest first', () => {
+  const index = (x, y) => BOOST_PADS.findIndex(([px, py]) => px === x && py === y);
+  const timeline = {
+    pads: [
+      { name: 'VehiclePickup_Boost_TA_1', p: [3500, 60, 70] }, // Big pad at (3584, 0).
+      { name: 'VehiclePickup_Boost_TA_2', p: [3300, 200, 17] }, // Closer to (3584, 0) than any other pad, but taken.
+      { name: 'VehiclePickup_Boost_TA_3', p: [9000, 0, 17] }, // Off the field.
+      { name: 'VehiclePickup_Boost_TA_4', p: [0, 1100, 17] }, // Small pad at (0, 1024).
+    ],
+    pickups: [
+      { t: 100, pad: 0, taken: true, player: 0 }, { t: 200, pad: 1, taken: true, player: 0 },
+      { t: 300, pad: 2, taken: true, player: 0 }, { t: 400, pad: 3, taken: true, player: 0 },
+      { t: 4100, pad: 3, taken: false, player: null },
+    ],
+  };
+  const changes = padChanges(timeline);
+  assert.equal(changes.length, BOOST_PADS.length);
+  assert.deepEqual(changes[index(3584, 0)].map(({ t }) => t), [100]);
+  assert.deepEqual(changes[index(0, 1024)].map(({ t, taken }) => [t, taken]), [[400, true], [4100, false]]);
+  // The second pad goes to the nearest pad that is still free, if it is close enough.
+  assert.equal(changes.flat().filter(({ pad }) => pad === 1).length, 0);
+  assert.equal(changes.flat().filter(({ pad }) => pad === 2).length, 0);
+  assert.deepEqual(padChanges({ map: 'Stadium_P' }), BOOST_PADS.map(() => []));
+});
+
 test('walls and ramps face the field', () => {
   const edges = arenaEdges(STANDARD_FIELD);
   for (const mesh of [arenaSweep(edges, wallProfile), arenaSweep(edges, (edge) => (edge.goal ? null : rampProfile()))]) {
